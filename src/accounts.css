@@ -1,0 +1,140 @@
+.acc-page, .acc-settings { min-width: 0; }
+.acc-subtitle { margin: 7px 0 0; color: var(--muted); font-size: 14px; }
+.acc-layout { display: grid; grid-template-columns: minmax(230px, 0.42fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.acc-selector, .acc-details { padding: 0; min-width: 0; overflow: hidden; }
+.acc-panel-title, .acc-history-heading, .acc-title-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.acc-panel-title { padding: 21px 21px 16px; }
+.acc-panel-title h2, .acc-detail-head h2 { margin: 0; font-size: 19px; }
+.acc-panel-title > span, .acc-history-heading > span, .acc-title-line, .acc-peer { color: var(--muted); font-size: 12px; }
+.acc-account-list { padding: 0 10px 10px; display: grid; gap: 3px; }
+.acc-rates { border-top: 1px solid var(--line); padding: 16px 20px 12px; }
+.acc-rates h3 { margin: 0 0 6px; font-size: 14px; }
+.acc-rates .acc-inline { width: 100%; justify-content: space-between; min-height: 38px; color: var(--green); }
+.acc-rates .acc-inline span:first-child { color: var(--ink); font-variant-numeric: tabular-nums; }
+.acc-choice { display: flex; align-items: center; gap: 13px; padding: 15px 12px; border: 1px solid transparent; border-radius: 12px; width: 100%; background: transparent; text-align: left; color: var(--ink); cursor: pointer; }
+.acc-choice:hover, .acc-holdings button:hover { background: var(--soft); }
+.acc-choice.is-selected { background: #eff8f4; border-color: #cce6dc; }
+.acc-bank-icon, .acc-movement-icon { display: inline-grid; flex-shrink: 0; place-items: center; border-radius: 12px; }
+.acc-bank-icon { width: 40px; height: 40px; color: #367c67; background: #dfefe7; }
+.acc-bank-icon.broker { color: #4c70a0; background: #e9eff9; }
+.acc-choice-body { display: grid; min-width: 0; gap: 2px; flex: 1; overflow-wrap: anywhere; }
+.acc-choice-body small { color: var(--muted); font-size: 11px; }
+.acc-choice-body strong { font-size: 15px; }
+.acc-choice-body > span { margin-top: 2px; font-size: 13px; font-variant-numeric: tabular-nums; font-weight: 550; }
+.acc-chevron { color: var(--muted); flex: none; }
+.acc-archived-toggle { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--line); padding: 14px 20px; font-size: 12px; color: var(--muted); }
+.acc-archived-toggle input { width: 15px; height: 15px; accent-color: var(--green); margin: 0; }
+.acc-detail-head { padding: 24px 26px 18px; }
+.acc-title-line { margin-bottom: 7px; font-weight: 600; }
+.acc-tools, .acc-number, .acc-fx > div, .acc-profile-number > div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.acc-tools { gap: 12px; }
+.acc-tools .acc-inline, .acc-number .acc-inline { min-height: 30px; }
+.acc-number { color: var(--muted); font-size: 12px; margin-top: 4px; line-height: 1.6; }
+.acc-number strong { font-variant-numeric: tabular-nums; font-weight: 550; overflow-wrap: anywhere; white-space: pre-wrap; }
+.acc-number .acc-inline { padding: 5px; justify-content: center; min-width: 30px; }
+.acc-fx { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 3px 12px; padding: 13px 15px; margin-top: 16px; border: 1px solid #dceae2; background: #f4f9f6; border-radius: 11px; }
+.acc-fx > div { grid-column: 1; }
+.acc-fx > div > span, .acc-fx small { color: var(--muted); font-size: 12px; }
+.acc-fx > div > strong { font-size: 15px; font-variant-numeric: tabular-nums; }
+.acc-fx .acc-inline { grid-column: 2; grid-row: 1 / span 2; color: var(--green); }
+.acc-fx small { grid-column: 1; }
+.acc-profile-info, .acc-field-note { font-size: 12px; color: var(--muted); }
+.acc-profile-info, .acc-field-note { margin-top: -8px; }
+.acc-unit-change { display: grid; gap: 6px; background: var(--soft); border-radius: 12px; padding: 14px; font-size: 14px; color: #305f55; }
+.acc-unit-change strong { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ink); }
+.acc-profile-number > strong { display: block; font-size: 14px; margin-bottom: 5px; }
+.acc-profile-number > div, .acc-shared-rate { padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 13px; }
+.acc-profile-number > div > span { flex: 1; }
+.acc-profile-number .acc-inline { padding: 3px 5px; }
+.acc-shared-rate { display: grid; grid-template-columns: 1fr auto; gap: 4px; font-size: 13px; color: var(--muted); }
+.acc-shared-rate strong { color: var(--ink); }
+.acc-shared-rate small { grid-column: 1 / -1; font-size: 12px; }
+.acc-detail-head h2, .acc-movement-info p, .acc-import-confirm dd, .acc-backup-stats dd, .acc-context strong { overflow-wrap: anywhere; }
+.acc-total { font-size: clamp(24px, 3.2vw, 34px); font-weight: 730; letter-spacing: -0.048em; margin-top: 5px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.acc-composition { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 17px; margin-top: 8px; color: var(--muted); font-size: 13px; }
+.acc-composition b { color: var(--ink); font-weight: 600; margin-left: 4px; }
+.acc-missing, .acc-form .field > small, .acc-backup-privacy, .acc-import-confirm > small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.acc-actions { display: flex; flex-wrap: wrap; gap: 7px; padding: 0 26px 20px; }
+.acc-actions .btn { justify-content: center; }
+.acc-inline { display: inline-flex; align-items: center; gap: 4px; padding: 2px 0; background: transparent; border: 0; font-size: 12px; color: var(--muted); cursor: pointer; }
+.acc-inline:hover { color: var(--green); }
+.acc-holdings, .acc-history { border-top: 1px solid var(--line); padding: 19px 26px; }
+.acc-history h3, .acc-holdings h3, .acc-backup h3, .acc-import-confirm h4 { margin: 0; display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 15px; }
+.acc-holdings > div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
+.acc-holdings button { display: inline-flex; align-items: center; gap: 4px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 7px; background: #fff; font-size: 13px; cursor: pointer; color: var(--ink); }
+.acc-holdings small { color: var(--muted); font-size: 11px; }
+.acc-history-heading { margin-bottom: 6px; }
+.acc-movement { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 14px 0; }
+.acc-movement + .acc-movement { border-top: 1px solid var(--line); }
+.acc-movement:last-child { padding-bottom: 0; }
+.acc-movement-icon { width: 32px; height: 32px; border-radius: 10px; color: #537285; background: #edf2f6; }
+.acc-movement-icon.inflow { background: #eaf5f0; color: #3b8068; }
+.acc-movement-info, .acc-movement-value { min-width: 0; font-size: 13px; }
+.acc-movement-info small, .acc-movement-value small, .acc-context small, .acc-original small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
+.acc-movement-info p { margin: 3px 0; color: var(--muted); font-size: 12px; }
+.acc-movement-value { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; max-width: 220px; }
+.acc-movement-value .acc-inline { margin-top: 4px; color: var(--green); }
+.acc-tag { padding: 2px 5px; margin-left: 6px; border-radius: 4px; background: var(--soft); color: var(--muted); font-size: 10px; }
+.acc-empty { display: grid; justify-items: center; text-align: center; gap: 10px; padding: 52px 20px; }
+.acc-empty h2, .acc-empty p { margin: 0; }
+.acc-empty h2 { font-size: 20px; }
+.acc-empty p, .acc-form-note { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.acc-empty .btn { margin-top: 6px; }
+.acc-form-note { margin: 0; }
+.acc-context, .acc-original, .acc-preview { background: var(--soft); border-radius: 11px; padding: 14px; }
+.acc-context { display: flex; align-items: center; gap: 10px; }
+.acc-context strong, .acc-original strong { font-size: 14px; }
+.acc-context small, .acc-original small { font-size: 12px; }
+.acc-original p { font-size: 14px; margin: 5px 0 0; }
+.acc-kind { padding: 0; border: 0; margin: 0; min-width: 0; }
+.acc-kind legend { padding: 0; margin-bottom: 7px; font-size: 14px; font-weight: 650; }
+.acc-kind > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.acc-kind label { display: flex; align-items: center; justify-content: center; gap: 5px; border: 1px solid var(--line); border-radius: 9px; font-size: 13px; min-height: 42px; cursor: pointer; position: relative; }
+.acc-kind label.checked { background: #eff8f4; border-color: #84b8a6; color: var(--green); font-weight: 700; }
+.acc-kind input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.acc-kind label:focus-within { outline: 2px solid var(--green); outline-offset: 2px; }
+.acc-date summary, .acc-install summary { cursor: pointer; }
+.acc-date summary { color: var(--muted); font-size: 13px; }
+.acc-date .field { margin-top: 8px; }
+.acc-preview { display: grid; align-items: center; grid-template-columns: 1fr auto; gap: 7px; font-size: 13px; }
+.acc-preview span { color: var(--muted); overflow-wrap: anywhere; }
+.acc-preview strong { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; font-size: 14px; }
+.acc-form-footer, .acc-backup-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.acc-form-footer { justify-content: flex-end; }
+.acc-settings { gap: 19px; }
+.acc-settings .acc-backup, .acc-install { border-top: 1px solid var(--line); padding-top: 17px; }
+.acc-backup h3 { margin-bottom: 7px; }
+.acc-backup-stats { margin: 13px 0; padding: 11px 13px; background: var(--soft); border-radius: 9px; display: grid; gap: 6px; }
+.acc-backup-stats > div { display: flex; justify-content: space-between; gap: 9px; font-size: 12px; }
+.acc-backup-stats dt { color: var(--muted); flex-shrink: 0; }
+.acc-backup-stats dd { margin: 0; font-weight: 600; text-align: right; }
+.acc-backup-privacy { display: block; margin-top: 9px; }
+.acc-install summary { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; }
+.acc-install summary::-webkit-details-marker { display: none; }
+.acc-install summary svg:last-child { margin-left: auto; transition: transform .2s; }
+.acc-install[open] summary svg:last-child { transform: rotate(180deg); }
+.acc-install ul { padding-left: 18px; margin-bottom: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.acc-install li + li { margin-top: 5px; }
+.acc-import-confirm { margin-top: 15px; padding: 14px; border: 1px solid #bbd9ca; border-radius: 12px; }
+.acc-import-confirm p, .acc-settings-status { font-size: 13px; }
+.acc-settings-status { color: var(--green); margin: 9px 0 0; }
+.acc-backup input[type=file][hidden] { display: none; }
+@media (max-width: 740px) {
+  .acc-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .acc-panel-title { padding: 16px 17px 11px; }
+  .acc-account-list { display: flex; align-items: stretch; gap: 7px; overflow-x: auto; padding: 0 12px 13px; }
+  .acc-choice { width: auto; flex: 0 0 auto; max-width: 240px; min-width: 155px; padding: 11px; gap: 8px; border-color: var(--line); }
+  .acc-choice .acc-bank-icon { width: 32px; height: 32px; border-radius: 9px; }
+  .acc-choice .acc-chevron { display: none; }
+  .acc-choice-body strong { font-size: 14px; }
+  .acc-detail-head, .acc-holdings, .acc-history { padding: 17px; }
+  .acc-actions { padding: 0 17px 17px; }
+  .acc-movement-value { max-width: 150px; }
+  .acc-archived-toggle { padding: 9px 17px; }
+}
+@media (max-width: 380px) {
+  .acc-movement { grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 7px; }
+  .acc-movement-icon { display: none; }
+  .acc-preview { grid-template-columns: 1fr; }
+  .acc-preview strong { justify-content: start; }
+}

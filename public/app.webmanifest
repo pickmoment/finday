@@ -1,0 +1,17 @@
+{
+  "name": "FinDay · 자산과 투자 노트",
+  "short_name": "FinDay",
+  "description": "나의 자산과 투자 원칙을 한곳에 기록해요.",
+  "lang": "ko-KR",
+  "id": "/finday/",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f7f7",
+  "theme_color": "#074d43",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

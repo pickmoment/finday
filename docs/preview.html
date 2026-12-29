@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FinDay · 나의 자산과 투자 기록 | 화면 시안</title>
+<style>
+*{box-sizing:border-box}
+:root{font:15px/1.55 Pretendard,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:#182d34;background:#f5f7f7;--muted:#60737b;--line:#e3e9e9;--green:#007461;--dark:#103b39;--up:#b34430;--down:#245fc1}
+body,h1,h2,h3,p{margin:0}
+body{letter-spacing:-.025em;word-break:keep-all;font-variant-numeric:tabular-nums}
+button,input,textarea{font:inherit;color:inherit;letter-spacing:inherit}
+button{background:none;border:none;cursor:pointer;padding:0}
+button:hover{filter:brightness(.94)}
+button:focus-visible,input:focus,textarea:focus{outline:3px solid #33c3a9;outline-offset:2px}
+header{background:white;border-bottom:1px solid var(--line)}
+.wrap{max-width:1100px;padding:0 32px;margin:auto}
+.flex,nav,.brand,.name,.actions,.legend{display:flex;align-items:center;gap:12px}
+.flex{justify-content:space-between}
+header .flex{height:76px}
+.brand{font:800 24px Arial;letter-spacing:-1.1px;gap:9px;color:var(--dark)}
+nav{gap:32px;height:100%;margin:0 auto 0 44px}
+nav button{font-weight:700;color:var(--muted);height:100%;padding:3px 4px 0;border-bottom:3px solid transparent}
+nav button[aria-current=true]{color:var(--green);border-color:var(--green)}
+.btn,.tab{font-weight:700;font-size:14px;border-radius:10px;min-height:42px;padding:8px 16px;background:white;border:1px solid #d7e2e1}
+.primary{background:var(--green);color:white;border-color:var(--green)}
+.small,small,time,footer{color:var(--muted);font-size:13px}
+.badge{padding:5px 10px;font-size:12px;font-weight:700;background:#eef3f3;color:#506870;border-radius:7px;white-space:nowrap}
+.head{margin:32px 0 20px}
+h1{font-size:27px;letter-spacing:-.055em}
+h2{font-size:20px;letter-spacing:-.045em}
+h3{font-size:16px}
+.hero{background:linear-gradient(110deg,#103835,#105049);color:white;display:grid;grid-template-columns:1.08fr 1fr;padding:31px 36px;border-radius:22px;gap:7%}
+.hero p{font-size:14px;color:#cbe0dc}
+.amount{font-size:clamp(28px,3.4vw,39px);font-weight:700;letter-spacing:-.04em;line-height:1.4;margin:4px 0 23px}
+.bar{height:9px;background:#50817e;border-radius:6px;overflow:hidden}
+.bar div{height:100%;background:#85ebc6;transition:width .3s}
+.legend{margin-top:12px;font-size:13px;gap:18px;color:#e1eeed;flex-wrap:wrap}
+.legend span:before{content:"";display:inline-block;width:8px;height:8px;background:#85ebc6;margin-right:6px;border-radius:50%}
+.legend span+span:before{background:#75a09a}
+.summary{border-left:1px solid #ffffff30;padding-left:13%;display:grid;align-content:center;gap:15px}
+.summary strong{font-size:18px}
+.summary .up{color:#ffb9a4}.summary .down{color:#a9d2ff}
+.summary i{font-style:normal;font-size:14px;margin-left:8px}
+.summary .flex:last-child{border-top:1px solid #ffffff30;padding-top:15px}
+.section{margin:30px 0 14px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tab{font-size:13px;border-radius:18px;min-height:34px;border:0;background:transparent;padding:6px 13px;color:var(--muted)}
+.tab[aria-pressed=true]{background:#203d40;color:white}
+.card{background:white;border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.stock{display:grid;grid-template-columns:1.3fr 1fr 1fr 1.65fr .9fr 12px;width:100%;text-align:right;align-items:center;gap:20px;padding:22px 25px}
+.stock+.stock,.row+.row{border-top:1px solid var(--line)}
+.stock.labels{padding-block:13px;color:var(--muted);font-size:13px;background:#fcfdfd}
+.stock>:first-child,.name{text-align:left}
+button.stock:hover,button.row:hover{background:#f9fdfc;filter:none}
+.mark{display:grid;place-items:center;flex-shrink:0;width:40px;height:40px;border-radius:14px;background:#e5efff;color:#295cbc;font-weight:bold;font-size:18px}
+.m1{background:#fff1d9;color:#995c00}.m2{background:#dff5ea;color:#05745a}
+b{font-size:16px}
+small{display:block;margin-top:3px}
+.up{color:var(--up)}.down{color:var(--down)}
+.range{margin:0 0 0 24px}
+.track{display:block;height:6px;border-radius:3px;background:#e0e9e9;position:relative;margin:8px 6px 8px}
+.track:before,.track:after{position:absolute;content:"";height:100%;width:10%;left:0;background:#9cbbf5;border-radius:4px 0 0 4px}
+.track:after{left:auto;right:0;background:#ffb29c;border-radius:0 4px 4px 0}
+.dot{position:absolute;top:50%;width:15px;height:15px;transform:translate(-50%,-50%);background:currentColor;border-radius:50%;border:3px solid white;box-shadow:0 1px 5px #0003;z-index:1}
+.state{justify-self:end;font-weight:700;font-size:13px;border-radius:8px;padding:6px 11px}
+.stop{color:var(--down);background:#eaf1ff}.goal{color:var(--up);background:#ffeee9}.hold{color:var(--green);background:#e2f5ee}
+.arrow{color:#809093;font-size:23px}
+.row{width:100%;text-align:left;padding:22px 25px}
+.note{margin:8px 0;color:#3c5055;white-space:pre-wrap;overflow-wrap:anywhere}
+footer{padding:20px 0 36px;text-align:center}
+dialog{width:min(490px,94vw);border:0;border-radius:22px;padding:26px;color:inherit;max-height:90dvh}
+dialog::backdrop{background:#102b38a1}
+.close{font-size:26px;width:38px;background:#f2f6f6;border-radius:50%}
+form{display:grid;gap:17px;margin-top:20px}
+label{display:block;font-size:14px;font-weight:bold}
+input,textarea{font-size:16px;background:#fff;border:1px solid #cdd9da;border-radius:10px;width:100%;min-width:0;padding:10px;margin-top:6px;font-weight:400}
+textarea{resize:vertical;min-height:78px}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.box{background:#f3f7f7;border-radius:12px;padding:15px;overflow-wrap:anywhere}
+.box p{margin-top:5px}
+.error{color:#aa3322;font-size:14px}.error:empty{display:none}
+@media(max-width:850px){
+.wrap{padding:0 20px}.hero{padding:25px;gap:4%}.summary{padding-left:7%}
+.stock{grid-template-columns:1.3fr 1fr 1fr 1.3fr .9fr 10px;gap:10px;padding:18px 16px}.range{margin-left:5px}
+}
+@media(max-width:740px){
+body{padding-bottom:68px}.wrap{padding:0 16px}header .flex{height:60px}.brand{font-size:21px}
+nav{position:fixed;bottom:0;left:0;right:0;margin:0;background:white;height:calc(64px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);border-top:1px solid var(--line);z-index:3;gap:0}
+nav button{flex:1;border:0;border-top:3px solid transparent;padding:0 0 3px}
+.head{align-items:flex-start;flex-direction:column;gap:14px;margin:20px 0 14px}
+.actions{width:100%;gap:9px}.actions button{flex:1}
+h1{font-size:23px}h2{font-size:18px}.hero{padding:21px;grid-template-columns:1fr;gap:20px;border-radius:17px}
+.amount{margin-bottom:14px;font-size:30px}.legend{gap:10px;font-size:12px}
+.summary{padding:14px 0 0;border:0;border-top:1px solid #ffffff30;gap:6px}
+.summary strong{font-size:15px}.summary .flex:last-child{border:none;padding:0}
+.section{align-items:flex-start;flex-direction:column;gap:9px;margin:23px 0 12px}.tabs{gap:2px}.tab{padding:6px 10px}
+.labels,.arrow{display:none}
+.stock{grid-template-columns:1fr 1fr;gap:15px 4px;grid-template-areas:"name status" "price profit" "range range";padding:19px}
+.stock .name{grid-area:name}.mark{width:34px;height:34px;border-radius:11px}
+.stock .state{grid-area:status}.stock .price{grid-area:price;text-align:left}.price:before{content:"현재가 ";color:var(--muted);font-size:12px}
+.stock .profit{grid-area:profit}.range{grid-area:range;margin:0}
+.range .flex span:first-child:before{content:"손절 "}.range .flex span+span:before{content:"익절 "}
+.row{padding:17px}.row .btn{padding:6px 10px}.row .flex{flex-wrap:wrap}
+dialog{padding:20px}.summary i{margin-left:4px;font-size:13px}
+}
+</style>
+<header><div class="wrap flex">
+<div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" fill="#007461" rx="10"/><path d="M8 24V9h16M8 16h10" fill="none" stroke="white" stroke-width="4"/><circle cx="23" cy="22" r="4" fill="#90f4c9"/></svg>FinDay</div>
+<nav aria-label="메뉴"><button data-page="0">오늘</button><button data-page="1">계좌</button><button data-page="2">투자 노트</button></nav>
+<span class="badge">화면 시안 · 가상 데이터</span>
+</div></header>
+<main class="wrap" id="main"></main>
+<footer class="wrap"><p style="margin:20px 0">체험용 화면입니다. 입력한 내용은 새로고침하면 사라집니다.</p></footer>
+<dialog aria-labelledby="title"><div class="flex"><h2 id="title"></h2><button class="close" aria-label="닫기">×</button></div><form></form></dialog>
+<script>
+const stocks = [
+  {name:'솔빛전자', qty:20, avg:50000, price:45000, stop:45000, goal:62000, idea:'신제품 출시 후 두 분기 동안 영업이익률이 개선될 것으로 기대한다.'},
+  {name:'나루금융', qty:30, avg:30000, price:36000, stop:27000, goal:36000, idea:'자사주 소각 계획과 배당 확대가 예정대로 진행되는지 살펴본다.'},
+  {name:'온결 200', qty:100, avg:40000, price:42000, stop:36000, goal:48000, idea:'시장 대표 지수에 분산 투자한다. 분기마다 자산 비중을 점검한다.'}
+];
+const accounts = [{name:'주식 계좌',cash:3820000},{name:'생활비',cash:2400000},{name:'비상금',cash:5000000}];
+const historyRows = [{name:'생활비',before:2350000,after:2400000,reason:'통장 잔액 대조',time:'12.28 18:00'}];
+const $ = s => document.querySelector(s);
+const form = $('form'), dialog = $('dialog');
+const fmt = n => n.toLocaleString('ko-KR'), won = n => fmt(n)+'원';
+const sign = n => (n>0?'+':'')+won(n);
+const pct = (n,b) => (n>0?'+':'')+(n/b*100).toFixed(2)+'%';
+const color = n => n>0?'up':n<0?'down':'';
+const safe = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const sum = (items,fn) => items.reduce((total,item)=>total+fn(item),0);
+const value = () => sum(stocks,s=>s.price*s.qty);
+const state = s => s.price<=s.stop?0:s.price>=s.goal?1:2;
+const statusText = ['손절 도달','익절 도달','범위 내'];
+const stamp = () => new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',hour12:false});
+let page=0, filter=-1, asOf='14:30 · 예시 시세';
+function badge(s){
+  return `<span class="state ${['stop','goal','hold'][state(s)]}">${statusText[state(s)]}</span>`;
+}
+function stockRow(s){
+  const i=stocks.indexOf(s), gain=(s.price-s.avg)*s.qty;
+  const pos=Math.max(0,Math.min(100,10+80*(s.price-s.stop)/(s.goal-s.stop)));
+  return `<button class="stock" data-detail="${i}">
+    <span class="name"><span class="mark m${i%3}">${safe(Array.from(s.name)[0])}</span>
+    <span><b>${safe(s.name)}</b><small>${fmt(s.qty)}주 보유</small></span></span>
+    <span class="price"><b>${won(s.price)}</b><small>평단 ${won(s.avg)}</small></span>
+    <span class="profit ${color(gain)}"><b>${pct(gain,s.qty*s.avg)}</b><small class="${color(gain)}">${sign(gain)}</small></span>
+    <span class="range"><span class="track"><span class="dot ${color(gain)}" style="left:${pos}%"></span></span>
+    <span class="flex small"><span>${fmt(s.stop)}</span><span>${fmt(s.goal)}</span></span></span>
+    ${badge(s)}<span class="arrow">›</span></button>`;
+}
+function today(){
+  const invest=value(),cash=sum(accounts,a=>a.cash),cost=sum(stocks,s=>s.avg*s.qty),gain=invest-cost;
+  const rows=stocks.filter(s=>filter<0||state(s)===filter).sort((a,b)=>state(a)-state(b));
+  return `<div class="hero">
+    <div><p>총자산</p><div class="amount">${won(invest+cash)}</div>
+    <div class="bar"><div style="width:${100*cash/(cash+invest)}%"></div></div>
+    <div class="legend"><span>현금 ${won(cash)}</span><span>투자 ${won(invest)}</span></div></div>
+    <div class="summary">
+      <div class="flex"><p>보유 원가</p><strong>${won(cost)}</strong></div>
+      <div class="flex"><p>보유 평가액</p><strong>${won(invest)}</strong></div>
+      <div class="flex"><p>평가손익</p><strong class="${color(gain)}">${sign(gain)} <i>${pct(gain,cost)}</i></strong></div>
+    </div></div>
+    <div class="flex section"><h2>보유 종목</h2><div class="tabs">
+      ${['전체',...statusText].map((t,i)=>`<button class="tab" aria-pressed="${filter===i-1}" data-filter="${i-1}">${t} ${stocks.filter(s=>!i||state(s)===i-1).length}</button>`).join('')}
+    </div></div>
+    <div class="card"><div class="stock labels"><span>종목 / 수량</span><span>현재가 / 평단</span><span>수익률 / 손익</span><span>손절가 — 현재가 — 익절가</span><span>검토 상태</span><span></span></div>
+    ${rows.map(stockRow).join('')||'<div class="row">해당하는 종목이 없습니다.</div>'}</div>
+    <small style="margin-top:12px">종목을 누르면 처음 기록한 투자 아이디어와 매매 기준을 확인할 수 있어요.</small>`;
+}
+function wallets(){
+  return `<div class="card">${accounts.map((a,i)=>`<div class="row flex">
+    <div><h3>${a.name}</h3><small>${i?'현금 계좌':'증권 계좌'}</small></div>
+    <div style="text-align:right"><b>${won(a.cash+(i?0:value()))}</b>
+    ${i?'':`<small>예수금 ${won(a.cash)}<br>투자 ${won(value())}</small>`}</div>
+    <button class="btn" data-adjust="${i}">${i?'잔액':'예수금'} 조정</button>
+    </div>`).join('')}</div>
+    <h2 class="section">잔액 조정 이력</h2><div class="card">${historyRows.map(h=>`<div class="row">
+    <div class="flex"><h3>${h.name} · ${safe(h.reason)}</h3><b class="${color(h.after-h.before)}">${sign(h.after-h.before)}</b></div>
+    <small>${h.time}　${won(h.before)} → ${won(h.after)}</small></div>`).join('')}</div>`;
+}
+function notes(){
+  return `<div class="card">${stocks.map((s,i)=>`<button class="row" data-detail="${i}">
+    <span class="flex"><b>${safe(s.name)}</b>${badge(s)}</span>
+    <span class="note" style="display:block">${safe(s.idea)}</span>
+    <small>손절 ${won(s.stop)}　익절 ${won(s.goal)}　·　${s.review?'보유 판단 기록됨':'주식 계좌'}</small></button>`).join('')}</div>`;
+}
+function render(){
+  document.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-current',String(page===i)));
+  $('#main').innerHTML=`<div class="head flex"><div><h1>${['오늘의 자산','내 계좌','투자 노트'][page]}</h1>
+    <p class="small">${[asOf,'증권 계좌의 예수금과 종목 평가액을 구분해요.','매수 당시의 생각과 판단 기준을 돌아보세요.'][page]}</p></div>
+    <div class="actions">${page===0?'<button class="btn" data-prices>시세 입력</button>':''}
+    ${page!==1?'<button class="btn primary" data-buy>＋ 매수 기록</button>':''}</div></div>
+    ${[today,wallets,notes][page]()}`;
+}
+const amount=(label,key,v='',min=1,max=999999999)=>`<label>${label}<input type="number" inputmode="numeric" required min="${min}" max="${max}" name="${key}" value="${v}"></label>`;
+const memo=(label,hint)=>`<label>${label}<textarea name="memo" maxlength="250" placeholder="${hint}" required></textarea></label>`;
+function show(title,fields,submit,save){
+  $('#title').textContent=title;
+  form.innerHTML=fields+`<p class="error" role="alert"></p><button class="btn primary">${submit}</button>`;
+  form.oninput=null;
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const d=Object.fromEntries(new FormData(form));
+    if(d.memo!==undefined && !d.memo.trim()) return $('.error').textContent='내용을 적어 주세요.';
+    const error=save(d);
+    if(error) return $('.error').textContent=error;
+    dialog.close();render();
+  };
+  dialog.showModal();
+}
+function prices(){
+  show('시세 일괄 입력',`<p class="small">가상의 현재가를 바꿔 수익률과 기준 도달 여부를 확인해 보세요.</p>`+
+    stocks.map((s,i)=>amount(safe(s.name)+' 현재가 (원)','p'+i,s.price)).join(''),
+    '시세 적용',d=>{
+      stocks.forEach((s,i)=>s.price=Number(d['p'+i]));
+      asOf=stamp()+' · 직접 입력';filter=-1;
+    });
+}
+function adjust(i){
+  const a=accounts[i], before=a.cash;
+  show(a.name+' 조정',`<div class="box flex">현재 ${i?'잔액':'예수금'}<b>${won(before)}</b></div>`+
+    amount('새 '+(i?'잔액':'예수금')+' (원)','cash',before,0)+
+    '<div class="flex">조정액 <b id="diff">0원</b></div>'+memo('조정 사유','예: 통장 잔액 대조'),
+    '조정 이력 남기기',d=>{
+      if(+d.cash===before) return '기존 잔액과 같은 금액입니다.';
+      a.cash=+d.cash;
+      historyRows.unshift({name:a.name,before,after:a.cash,reason:d.memo,time:'오늘 '+stamp()});
+    });
+  form.oninput=()=>$('#diff').textContent=sign(form.elements.cash.value-before);
+}
+function detail(i){
+  const s=stocks[i],gain=(s.price-s.avg)*s.qty;
+  show(s.name,`<div class="flex">${badge(s)}<b class="${color(gain)}">${sign(gain)} (${pct(gain,s.qty*s.avg)})</b></div>
+    <div class="box"><h3>처음 매수한 이유</h3><p class="note">${safe(s.idea)}</p>
+    <small>평단 ${won(s.avg)} · ${fmt(s.qty)}주 · 현재가 ${won(s.price)}</small></div>
+    <div class="duo"><div>손절가 <b>${won(s.stop)}</b><small>기준 손익 ${sign((s.stop-s.avg)*s.qty)}</small></div>
+    <div>익절가 <b>${won(s.goal)}</b><small>기준 손익 ${sign((s.goal-s.avg)*s.qty)}</small></div></div>
+    ${s.review?`<div class="box">${s.review.map(safe).join('<br>')}</div>`:''}`+
+    memo('계속 보유하는 이유','처음 세운 가정이 아직 유효한가요?'),'보유 판단 기록',d=>{
+      (s.review??=[]).unshift(stamp()+' · '+won(s.price)+' · '+d.memo);page=2;
+    });
+}
+function buy(){
+  show('새 종목 매수 기록',`<p class="small">주식 계좌 · 예수금 ${won(accounts[0].cash)} · 비용 제외</p>
+    <label>종목명<input name="stock" required maxlength="12" placeholder="새 종목 이름"></label>
+    <div class="duo">${amount('매수가 (원)','avg')}${amount('수량 (주)','qty','',1,999999)}</div>
+    ${memo('투자 아이디어','이 종목을 왜 매수했나요?')}
+    <div class="duo">${amount('손절가 (원)','stop')}${amount('익절가 (원)','goal')}</div>
+    <p class="small" id="estimate">시안에서는 매수가를 최초 예시 시세로 사용합니다.</p>`,'매수 기록 저장',d=>{
+      const name=d.stock.trim(),avg=+d.avg,qty=+d.qty,stop=+d.stop,goal=+d.goal;
+      if(!name||stocks.some(s=>s.name===name)) return '시안에서는 새 종목만 추가할 수 있어요.';
+      if(stop>=avg||goal<=avg) return '손절가는 매수가보다 낮게, 익절가는 높게 입력해 주세요.';
+      if(avg*qty>accounts[0].cash) return '주식 계좌의 예수금이 부족합니다.';
+      accounts[0].cash-=avg*qty;
+      stocks.push({name,avg,qty,price:avg,stop,goal,idea:d.memo});
+      filter=-1;page=0;asOf='예시 시세 · 신규 종목은 매수가 기준';
+    });
+  form.oninput=()=>{
+    const {avg,qty,stop}=form.elements;
+    $('#estimate').textContent='예상 예수금 '+won(accounts[0].cash-avg.value*qty.value)+(stop.value?' · 손절 시 '+sign((stop.value-avg.value)*qty.value):'')+' · 최초 예시 시세는 매수가 기준';
+  };
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b) return;
+  const d=b.dataset;
+  if('page' in d){page=+d.page;filter=-1;render();window.scrollTo(0,0)}
+  if('filter' in d){filter=+d.filter;render()}
+  if('detail' in d) detail(+d.detail);
+  if('adjust' in d) adjust(+d.adjust);
+  if('prices' in d) prices();
+  if('buy' in d) buy();
+  if(b.classList.contains('close')) dialog.close();
+});
+render();
+</script>
+</html>

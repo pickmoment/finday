@@ -1,0 +1,59 @@
+.metrics { grid-template-columns: minmax(0, 1fr); }
+.metrics .card { min-width: 0; }
+.metric-panel, .metric-chart, .metric-breakdown, .metric-empty { padding: 25px 28px; }
+.metric-history { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr); overflow: hidden; }
+.metric-chart { min-width: 0; }
+.metric-chart .actions { font-size: 15px; gap: 1px; flex-wrap: nowrap; }
+.metric-chart .actions strong { white-space: nowrap; }
+.metric-total { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; font-size: clamp(24px, 3vw, 32px); font-weight: 760; line-height: 1.3; letter-spacing: -.04em; margin: 12px 0 20px; }
+.metric-total small { font-weight: 600; font-size: 15px; letter-spacing: normal; color: var(--muted); }
+.metric-bars { display: flex; gap: 5px; justify-content: space-evenly; }
+.metric-bars button { flex: 1; min-width: 0; }
+.metric-bars span { display: flex; height: 146px; align-items: end; justify-content: center; background: repeating-linear-gradient(0deg, var(--line) 0 1px, transparent 1px 25%); }
+.metric-bars i { display: block; background: #bdded6; width: min(72%, 68px); border-radius: 7px 7px 0 0; min-height: 2px; }
+.metric-bars b { display: block; padding-top: 8px; font-size: 14px; color: var(--muted); font-weight: 550; }
+.metric-bars button:hover i { background: #82bdad; }
+.metric-bars button[aria-pressed=true] i { background: var(--green); }
+.metric-bars button[aria-pressed=true] b { font-weight: 760; color: var(--green); }
+.metric-note, .metric-breakdown details { color: var(--muted); font-size: 14px; margin-top: 16px; line-height: 1.6; }
+.metric-breakdown { background: #f9fbfb; border-left: 1px solid var(--line); }
+.metric-breakdown h3 { margin: 7px 0 19px; }
+.metric-breakdown summary { font-weight: 600; cursor: pointer; }
+.metric-breakdown details p { margin-top: 6px; }
+.metric-breakdown .split, .metric-panel .split { margin-top: 10px; font-size: 15px; }
+.metric-breakdown .split > span, .metric-panel .split > span { color: var(--muted); }
+.metric-breakdown .split b, .metric-panel .split b { text-align: right; }
+.metric-breakdown .split:last-of-type { padding-top: 13px; border-top: 1px solid var(--line); margin-top: 14px; font-weight: 700; }
+.metric-panel .split:first-child { margin-top: 0; }
+.metric-risk { margin-top: 16px; }
+.metric-risk > div { padding: 18px; background: var(--bg); border-radius: 14px; }
+.metric-risk p:first-child { color: var(--muted); font-size: 14px; font-weight: 550; }
+.metric-risk strong { font-size: 21px; display: block; margin-top: 3px; }
+.metric-risk .metric-note { margin-top: 7px; }
+.metric-position { display: grid; grid-template-columns: minmax(120px,1fr) 2fr minmax(118px, auto) 18px; align-items: center; text-align: left; width: 100%; gap: 15px; margin-top: 16px; border-top: 1px solid var(--line); padding-top: 15px; }
+.metric-position:hover b { color: var(--green); }
+.metric-position > b { text-align: right; }
+.metric-position small { display: block; color: var(--muted); margin-top: 1px; }
+.metric-track { height: 7px; border-radius: 8px; background: var(--bg); overflow: hidden; }
+.metric-track i { display: block; height: 100%; background: #429985; border-radius: inherit; }
+.metric-exits { display: flex; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
+.metric-exits span { display: flex; flex: 1; gap: 5px; justify-content: space-between; background: var(--bg); border-radius: 12px; padding: 15px; font-size: 15px; }
+.metric-empty p { margin-top: 12px; }
+@media(max-width: 800px) {
+  .metric-history, .metrics > .duo { grid-template-columns: minmax(0, 1fr); }
+  .metric-breakdown { border-top: 1px solid var(--line); border-left: 0; }
+  .metric-breakdown h3 { margin: 0 0 16px; }
+}
+@media(max-width: 590px) {
+  .metric-panel, .metric-chart, .metric-breakdown, .metric-empty { padding: 18px; }
+  .metric-chart .split { flex-wrap: wrap; gap: 6px; }
+  .metric-chart .actions { font-size: 14px; }
+  .metric-chart .icon-btn { width: 32px; }
+  .metric-note { font-size: 13px; }
+  .metric-bars span { height: 122px; }
+  .metric-bars b { font-size: 13px; }
+  .metric-position { gap: 9px; grid-template-columns: minmax(76px, 1fr) 1fr minmax(80px, auto) 14px; font-size: 14px; }
+  .metric-risk { grid-template-columns: minmax(0, 1fr); }
+  .metric-exits { gap: 6px; }
+  .metric-exits span { flex-direction: column; padding: 10px; font-size: 14px; }
+}
