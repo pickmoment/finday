@@ -23,7 +23,8 @@ self.addEventListener('fetch', event => {
   const request = event.request
   if (request.method !== 'GET') return
   const page = request.mode==='navigate' && request.url.startsWith(self.registration.scope)
-  const url = page ? new URL('index.html', self.registration.scope).href : request.url
+  const url = page ? new URL(new URL(request.url).pathname === new URL('dropbox.html', self.registration.scope).pathname
+    ? 'dropbox.html' : 'index.html', self.registration.scope).href : request.url
   if (resources.includes(url)) event.respondWith(caches.open(version).then(async cache =>
     (await cache.match(url)) || fetch(request)))
 })

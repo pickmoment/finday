@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <title>FinDay · Dropbox 연결</title>
+</head>
+<body>
+  <p>FinDay로 돌아가 연결 상태를 확인하세요. 이 창은 닫아도 됩니다.</p>
+  <script>
+    const params = new URLSearchParams(location.search)
+    history.replaceState(null, '', location.pathname)
+    if (window.opener && params.has('state')) {
+      window.opener.postMessage({ state: params.get('state'), code: params.get('code') }, location.origin)
+    }
+  </script>
+</body>
+</html>

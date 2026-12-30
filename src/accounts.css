@@ -109,6 +109,15 @@
 .acc-backup-stats dt { color: var(--muted); flex-shrink: 0; }
 .acc-backup-stats dd { margin: 0; font-weight: 600; text-align: right; }
 .acc-backup-privacy { display: block; margin-top: 9px; }
+.cloud-backup, .cloud-panel { display: grid; gap: 10px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.cloud-backup { margin-top: 18px; }
+.cloud-backup h4 { display: flex; align-items: center; gap: 8px; }
+.cloud-backup .btn[aria-pressed=true] { background: var(--soft); color: var(--green); border-color: var(--green); }
+.cloud-panel { padding: 14px; border-radius: 12px; background: var(--bg); font-size: 13px; }
+.cloud-panel summary { cursor: pointer; font-weight: 650; }
+.cloud-panel details > * + * { margin-top: 8px; }
+.cloud-panel code { display: block; background: #fff; padding: 8px; border-radius: 6px; user-select: all; }
+.cloud-panel a { color: var(--green); }
 .acc-install summary { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; }
 .acc-install summary::-webkit-details-marker { display: none; }
 .acc-install summary svg:last-child { margin-left: auto; transition: transform .2s; }

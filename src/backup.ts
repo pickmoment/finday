@@ -1,0 +1,18 @@
+import type { Book, Entry } from './types.ts'
+import { latestNumbers, replay } from './ledger.ts'
+
+export function createBackup(entries: Entry[], now = new Date()) {
+  const version=entries.some(e=>e.type==='open' && e.currency) ? 4 : entries.some(e=>e.type==='editAccount' && e.unitChange) ? 3 : 2
+  return JSON.stringify({ app: 'FinDay', version, exportedAt: now.toISOString(), entries:latestNumbers(entries) }, null, 2)
+}
+
+export function parseBackup(contents: string): { entries: Entry[]; book: Book; exportedAt: number } {
+  let parsed: unknown
+  try { parsed = JSON.parse(contents.replace(/^\uFEFF/, '')) }
+  catch { throw new Error('JSON 파일을 읽을 수 없어요. FinDay에서 내보낸 백업 파일을 선택하세요.') }
+  if (!parsed || typeof parsed !== 'object' || !('app' in parsed) || parsed.app !== 'FinDay') throw new Error('FinDay 전체 백업 파일을 선택해 주세요.')
+  if (!('version' in parsed) || (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3 && parsed.version !== 4)) throw new Error('지원하지 않는 백업 버전이에요.')
+  if (!('entries' in parsed) || !Array.isArray(parsed.entries) || !('exportedAt' in parsed) || typeof parsed.exportedAt !== 'string' || !Number.isFinite(Date.parse(parsed.exportedAt))) throw new Error('백업 파일의 필수 항목을 확인해 주세요.')
+  const book = replay(parsed.entries)
+  return { entries: parsed.entries, book, exportedAt: Date.parse(parsed.exportedAt) }
+}

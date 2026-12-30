@@ -2,7 +2,7 @@
 
 [FinDay 웹 앱 열기](https://pickmoment.github.io/finday/)
 
-원화·외화 계좌와 주식·ETF의 투자 과정을 기록하는 개인용 SPA / PWA입니다. 서버에 개인 장부를 전송하지 않으며, 매매 기록은 주문을 실행하지 않습니다.
+원화·외화 계좌와 주식·ETF의 투자 과정을 기록하는 개인용 SPA / PWA입니다. 장부는 브라우저에 저장하며 클라우드 백업을 누르면 선택한 서비스에 복사합니다. 매매 기록은 주문을 실행하지 않습니다.
 
 ## 실행
 
@@ -85,12 +85,34 @@ npm start
 
 설정에서 JSON 백업을 주기적으로 내려받으세요. 장부 복원 전에는 계좌·투자 노트·전체 기록 수와 합계를 확인하세요. 복원은 선택한 장부를 통째로 교체합니다. 자동 다운로드가 차단될 수 있으므로 교체 전 백업 파일이 실제로 저장됐는지 확인하세요. 백업은 암호화하지 않은 금융 기록입니다. 금액 가리기는 표시용이며 입력 양식, 메모, 백업 파일 자체를 보호하지 않습니다. 시세 주소와 화면 환경 설정은 장부 백업에 포함되지 않습니다.
 
+### Dropbox와 Google Drive
+
+1. **설정 → 백업 및 복원 → 클라우드 백업**에서 서비스를 선택합니다. 처음에는 아래 안내에 따라 공개 앱 ID를 입력합니다. 배포 시 ID를 지정했다면 바로 연결할 수 있습니다.
+2. **연결**을 누르고 팝업에서 원하는 계정으로 로그인합니다. 연결하면 현재 장부의 백업 목록을 불러옵니다. 계정을 바꾸려면 연결을 해제하고 다시 로그인하세요.
+3. **Dropbox에 백업** 또는 **Google Drive에 백업**을 누르면 현재 장부 전체가 새 JSON 파일로 저장됩니다. 기기 간 자동 동기화는 하지 않습니다. 계좌번호, 잔액, 거래 내역과 메모가 포함된 파일이므로 공유 계정이나 공개 폴더에 보관하지 마세요. 앱에서 파일을 암호화하지 않습니다.
+4. 다른 기기에서도 같은 앱 ID와 클라우드 계정을 사용하세요. 백업 목록에서 파일을 선택하고 **복원 미리보기**에서 자료를 검토한 뒤 **확인하고 복원**을 누릅니다. 예시 장부(`finday-demo-…`)와 내 장부(`finday-personal-…`)의 목록은 분리됩니다. 파일 이름을 바꿔 목록에 없는 경우 직접 내려받아 **백업 불러오기**로 복원할 수 있습니다.
+
+공개 앱 ID는 연결 성공 시 이 브라우저에 저장합니다. 액세스 토큰은 현재 탭의 메모리에만 유지하며 새로고침·만료 후 다시 로그인해야 합니다. **연결 해제**는 이 탭에서 연결을 종료합니다. 이미 저장한 백업은 그대로 남습니다. 앱 권한 자체를 취소하려면 해당 서비스의 연결된 앱 관리 화면을 이용하세요.
+
+#### 서비스별 최초 설정
+
+| 서비스 | 설정 방법 | GitHub Pages 등록값 |
+| --- | --- | --- |
+| [Dropbox 앱 콘솔](https://www.dropbox.com/developers/apps) | Scoped access와 App folder로 앱을 만듭니다. Permissions에서 `files.metadata.read`, `files.content.read`, `files.content.write`를 허용합니다. Settings에서 Redirect URI를 등록하고 App key를 사용합니다. | `https://pickmoment.github.io/finday/dropbox.html` |
+| [Google Cloud](https://console.cloud.google.com/apis/credentials) | Google Drive API를 켜고 OAuth 동의 화면과 웹 애플리케이션 클라이언트를 만듭니다. 승인된 JavaScript 원본을 등록하고 Client ID를 사용합니다. 테스트 모드에서는 로그인할 계정을 테스트 사용자에 추가하세요. | `https://pickmoment.github.io` |
+
+로컬에서는 설정 화면에 표시되는 경로를 사용합니다. 예를 들어 기본 미리보기 주소에서 Dropbox는 `http://127.0.0.1:4173/dropbox.html`, Google은 `http://127.0.0.1:4173`입니다. Dropbox는 PKCE 인증 후 전용 앱 폴더를 사용합니다. Google은 Google Identity Services와 `drive.file` 권한을 사용하며 내 드라이브에 새 파일을 만듭니다.
+
+배포용 기본값은 GitHub 저장소의 **Settings → Secrets and variables → Actions → Variables**에 `VITE_DROPBOX_APP_KEY`와 `VITE_GOOGLE_CLIENT_ID`로 등록한 뒤 Pages 워크플로를 다시 실행하세요. 로컬 빌드에서는 같은 이름의 환경 변수 또는 `.env.local`을 사용합니다. 두 값은 배포 파일에 공개됩니다. **App secret, Client secret, 액세스 토큰을 넣지 마세요.**
+
 ## 코드 안내
 
 | 경로 | 역할 |
 | --- | --- |
 | `src/ledger.ts` | 거래 검증, 계좌·보유 재계산, 시세 판정 |
 | `src/storage.ts` | IndexedDB 저장 및 탭 간 변경 감지 |
+| `src/backup.ts`, `src/Settings.tsx`, `src/CloudBackup.tsx` | 장부 백업, 미리보기와 복원 |
+| `src/cloudAuth.ts`, `src/cloud.ts`, `public/dropbox.html` | Dropbox와 Google Drive 인증 및 파일 전송 |
 | `src/Today.tsx`, `src/Accounts.tsx`, `src/Invest.tsx` | 오늘, 계좌, 투자 노트와 매매 양식 |
 | `src/metrics.ts`, `src/Analytics.tsx` | 월별 자산 변화, 성과, 위험 |
 | `src/mycors.ts`, `src/StockSearch.tsx` | Alpha Square 종목 검색과 복수 시세 조회 |
