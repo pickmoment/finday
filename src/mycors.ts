@@ -6,24 +6,58 @@ const api = mycorsUrl + 'alpha-square/'
 const domestic = new Set(['kospi', 'kosdaq', 'konex'])
 const us = new Set(['nasdaq', 'nyse', 'nysearca', 'nyseamerican', 'amex', 'bats'])
 const usdPrice = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 2 })
+const batchSize = 100
+const detailConcurrency = 6
 
-type Row = Record<string, unknown>
-async function rows(path: string, signal: AbortSignal, fetcher: typeof fetch): Promise<Row[]> {
-  const payload = await requestJson(api + path, signal, fetcher, true)
-  if (!payload || typeof payload !== 'object' || !('data' in payload) || !Array.isArray(payload.data)) {
-    throw Error('mycors 시세 응답 형식을 확인할 수 없어요.')
-  }
-  return payload.data.filter(row => row && typeof row === 'object')
+export function isMycorsUrl(url: string) {
+  return url === mycorsUrl || url === api || url === api.slice(0, -1)
 }
 
-function instrument({ code, market, ko_name }: Row) {
+function isRow(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function instrument(value: unknown) {
+  if (!isRow(value)) return
+  const { id, code, market, ko_name, en_name } = value
+  if (typeof id !== 'number' || !Number.isInteger(id) || id < 1 || id > 2147483647) return
   if (typeof market !== 'string' || typeof code !== 'string') return
+  if (value.is_alive === false || value.is_disabled === true || (value.type != null && value.type !== 'stock')) return
   const currency = domestic.has(market) ? 'KRW' : us.has(market) ? 'USD' : undefined
-  if (!currency || !(currency === 'KRW' ? /^[A-Z0-9]{6}$/ : /^[A-Z0-9][A-Z0-9.-]{0,14}$/).test(code)) return
-  const name = typeof ko_name === 'string' && ko_name.trim() ? ko_name.trim() : code
-  return { key: keyFor(code, '', currency), currency, code, name, market } as const
+  if (!currency || (value.currency != null && value.currency !== currency)) return
+  if (!(currency === 'KRW' ? /^[A-Z0-9]{6}$/ : /^[A-Z0-9][A-Z0-9.-]{0,14}$/).test(code)) return
+  const name = [ko_name, en_name].find((s): s is string => typeof s === 'string' && !!s.trim())?.trim() || code
+  return { id, key: keyFor(code, '', currency), currency, code, name, market } as const
 }
 export type Instrument = NonNullable<ReturnType<typeof instrument>>
+
+// Only cache public code-to-ID mappings. Each quote still comes from current-candle.
+const caches = new WeakMap<typeof fetch, Map<string, { stock: Instrument; expires: number }>>()
+function instruments(fetcher: typeof fetch) {
+  let cache = caches.get(fetcher)
+  if (!cache) {
+    cache = new Map()
+    caches.set(fetcher, cache)
+  }
+  return cache
+}
+
+export async function searchInstruments(query: string, signal: AbortSignal, fetcher: typeof fetch = fetch) {
+  const keyword = query.trim()
+  if (!keyword || keyword.length > 40) throw Error('종목명이나 코드를 40자 이내로 입력해 주세요.')
+  const params = new URLSearchParams({ keyword, types: 'stock' })
+  const payload = await requestJson(api + 'data/v2/stock/stocks?' + params, signal, fetcher)
+  if (!isRow(payload) || !Array.isArray(payload.data)) throw Error('mycors 종목 검색 응답 형식을 확인할 수 없어요.')
+  const stocks = new Map<string, Instrument>()
+  for (const match of payload.data) {
+    const stock = instrument(match)
+    if (stock && !stocks.has(stock.key)) stocks.set(stock.key, stock)
+  }
+  const results = [...stocks.values()].slice(0, 12)
+  const cache = instruments(fetcher)
+  for (const stock of results) cache.set(stock.code, { stock, expires: Date.now() + 600_000 })
+  return results
+}
 
 function mycorsCodes(keys: ReadonlySet<string>) {
   const codes = new Set<string>()
@@ -34,15 +68,34 @@ function mycorsCodes(keys: ReadonlySet<string>) {
   return [...codes]
 }
 
-async function batch(codes: string[], signal: AbortSignal, fetcher: typeof fetch) {
-  const data = await rows('quotes?' + new URLSearchParams({ codes: codes.join(',') }), signal, fetcher)
-  return data.flatMap(row => {
-    const stock = instrument(row)
-    if (!stock || !codes.includes(stock.code) || typeof row.dt !== 'number' || row.dt <= 0) return []
+async function lookup(code: string, signal: AbortSignal, fetcher: typeof fetch) {
+  const cache = instruments(fetcher)
+  const hit = cache.get(code)
+  if (hit && hit.expires > Date.now()) return hit.stock
+  const payload = await requestJson(api + 'data/v2/stock/details?' + new URLSearchParams({ code }), signal, fetcher)
+  if (!isRow(payload) || 'error' in payload) throw Error('mycors 종목 정보 응답 형식을 확인할 수 없어요.')
+  const stock = instrument(payload[code])
+  if (!stock || stock.code !== code) return
+  cache.set(code, { stock, expires: Date.now() + 3_600_000 })
+  return stock
+}
+
+async function batch(stocks: Instrument[], signal: AbortSignal, fetcher: typeof fetch) {
+  const params = new URLSearchParams()
+  for (const stock of stocks) params.append('stock-id', String(stock.id))
+  params.set('kr-stock-exchange', 'UNIFIED')
+  const data = await requestJson(api + 'data/v3/prices/current-candle?' + params, signal, fetcher)
+  if (!isRow(data) || 'error' in data) throw Error('mycors 시세 응답 형식을 확인할 수 없어요.')
+  return stocks.flatMap(stock => {
+    const row = data[stock.id]
+    if (!isRow(row) || row.stock_id !== stock.id || row.code !== stock.code) {
+      instruments(fetcher).delete(stock.code)
+      return []
+    }
+    if (typeof row.dt !== 'number' || row.dt <= 0 || typeof row.close !== 'number') return []
     // close is the regular-session price, even when dt refers to an extended session.
     const delayed = row.trading_session !== 'regular' || row.delayed === true
-    const price = stock.currency === 'USD' && typeof row.close === 'number'
-      ? Number(usdPrice.format(row.close)) : row.close
+    const price = stock.currency === 'USD' ? Number(usdPrice.format(row.close)) : row.close
     return [{ ...stock, price, at: row.dt, delayed, previous: row.prev_close }]
   })
 }
@@ -50,18 +103,34 @@ async function batch(codes: string[], signal: AbortSignal, fetcher: typeof fetch
 export async function requestMycors(keys: ReadonlySet<string>, signal: AbortSignal, fetcher: typeof fetch = fetch) {
   const codes = mycorsCodes(keys)
   if (!codes.length) throw Error('국내 종목 코드(KRW) 또는 미국 티커(USD)를 등록해 주세요.')
-  const quotes: Awaited<ReturnType<typeof batch>> = []
-  let failed = 0
-  for (let i = 0; i < codes.length; i += 30) {
+  const stocks: Instrument[] = []
+  const failures: unknown[] = []
+  // details accepts one code per request. Limit simultaneous lookups on a cold start.
+  for (let i = 0; i < codes.length; i += detailConcurrency) {
     signal.throwIfAborted()
-    try {
-      quotes.push(...await batch(codes.slice(i, i + 30), signal, fetcher))
-    } catch (error) {
-      if (signal.aborted || codes.length <= 30) throw error
-      failed++
+    const group = codes.slice(i, i + detailConcurrency)
+    const results = await Promise.allSettled(group.map(code => lookup(code, signal, fetcher)))
+    signal.throwIfAborted()
+    for (const result of results) {
+      if (result.status === 'rejected') failures.push(result.reason)
+      else if (result.value && keys.has(result.value.key)) stocks.push(result.value)
     }
   }
-  if (failed && !quotes.length) throw Error('mycors에서 시세를 불러오지 못했어요. 다시 시도해 주세요.')
+  return currentPrices(stocks, signal, fetcher, failures)
+}
+
+async function currentPrices(stocks: Instrument[], signal: AbortSignal, fetcher: typeof fetch, failures: unknown[] = []) {
+  const quotes: Awaited<ReturnType<typeof batch>> = []
+  for (let i = 0; i < stocks.length; i += batchSize) {
+    signal.throwIfAborted()
+    try {
+      quotes.push(...await batch(stocks.slice(i, i + batchSize), signal, fetcher))
+    } catch (error) {
+      if (signal.aborted) throw error
+      failures.push(error)
+    }
+  }
+  if (failures.length && !quotes.length) throw failures[0]
   // A live tick can arrive just ahead of the device clock. Keep its exact timestamp.
   const now = Date.now()
   const wait = quotes.reduce((ms, { at }) => at <= now + 1000 ? Math.max(ms, at - now) : ms, 0)
@@ -69,31 +138,19 @@ export async function requestMycors(keys: ReadonlySet<string>, signal: AbortSign
     await new Promise(resolve => setTimeout(resolve, wait + 1))
     signal.throwIfAborted()
   }
-  return { quotes, failed }
-}
-
-export async function searchInstruments(query: string, signal: AbortSignal, fetcher: typeof fetch = fetch) {
-  const q = query.trim()
-  if (!q || q.length > 40) throw Error('종목명이나 코드를 40자 이내로 입력해 주세요.')
-  const matches = await rows('search?' + new URLSearchParams({ q, limit: '12' }), signal, fetcher)
-  const stocks = new Map<string, Instrument>()
-  for (const match of matches) {
-    const stock = instrument(match)
-    if (stock) stocks.set(stock.key, stock)
-  }
-  return [...stocks.values()]
+  return { quotes, failed: failures.length }
 }
 
 export async function searchMycors(query: string, signal: AbortSignal, fetcher: typeof fetch = fetch) {
   const stocks = await searchInstruments(query, signal, fetcher)
   if (!stocks.length) return []
   const keys = new Set(stocks.map(stock => stock.key))
-  const payload = await requestMycors(keys, signal, fetcher)
+  const payload = await currentPrices(stocks, signal, fetcher)
   const { quotes } = readFeed(payload, keys, new Map(), Date.now())
   return stocks.map(stock => {
     const quote = quotes.find(item => item.key === stock.key)
     const row = payload.quotes.find(item => item.key === stock.key)
-    const change = quote && typeof row?.previous === 'number' && row.previous > 0 && typeof row.price === 'number'
+    const change = quote && typeof row?.previous === 'number' && row.previous > 0
       ? row.price / row.previous - 1 : undefined
     return { ...stock, quote, change }
   })

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import type { Book, Commit } from './types'
 import { publicFeedUrl, readFeed, requestFeed, trackedCodes } from './feed'
-import { mycorsUrl, requestMycors } from './mycors'
+import { isMycorsUrl, mycorsUrl, requestMycors } from './mycors'
 
 const intervalMs = 5 * 60_000
 const sample = JSON.stringify({ quotes: [
@@ -10,7 +10,7 @@ const sample = JSON.stringify({ quotes: [
 ] }, null, 2)
 
 export function FeedSettings({ url, change }: { url: string; change: (url: string) => void }) {
-  const custom = url && url !== mycorsUrl ? url : ''
+  const custom = isMycorsUrl(url) ? '' : url
   const [draft, setDraft] = useState(custom)
   const [error, setError] = useState('')
   useEffect(() => { setDraft(custom); setError('') }, [custom])
@@ -18,18 +18,18 @@ export function FeedSettings({ url, change }: { url: string; change: (url: strin
     e.preventDefault()
     try {
       const next = publicFeedUrl(draft)
-      setDraft(next === mycorsUrl ? '' : next)
-      change(next)
+      setDraft(isMycorsUrl(next) ? '' : next)
+      change(isMycorsUrl(next) ? mycorsUrl : next)
       setError('')
     } catch (err) { setError(err instanceof Error ? err.message : '주소를 확인해 주세요.') }
   }
   return <section className="stack">
     <div className="split"><h3>자동 시세 조회</h3><span className="badge">{custom ? '공개 JSON' : url ? 'mycors' : '꺼짐'}</span></div>
     <div><strong>mycors · Alpha Square</strong>
-      <p className="muted small-text">화면을 보는 동안 5분마다 보유·관심 종목의 국내 코드(KRW)와 미국 티커(USD)를 mycors에 보내요. 계좌와 수량은 보내지 않아요. 정규장 가격은 지연될 수 있어요.</p>
+      <p className="muted small-text">화면을 보는 동안 5분마다 국내·미국 보유 및 관심 종목의 시세를 조회해요. mycors에 종목 코드와 ID만 보내요. 정규장 가격은 지연될 수 있어요.</p>
     </div>
     <div className="actions">
-      {url !== mycorsUrl && <button type="button" className="btn small primary" onClick={() => change(mycorsUrl)}>{custom ? 'mycors로 변경' : 'mycors 연결'}</button>}
+      {!isMycorsUrl(url) && <button type="button" className="btn small primary" onClick={() => change(mycorsUrl)}>{custom ? 'mycors로 변경' : 'mycors 연결'}</button>}
       {url && <button className="btn small" type="button" onClick={() => change('')}>연결 해제</button>}
     </div>
     <details className="small-text" open={!!custom}><summary>공개 JSON 파일로 자동 조회</summary>
@@ -78,7 +78,7 @@ export function useFeed(book: Book, url: string, commit: Commit, paused: boolean
     setStatus('시세를 확인하고 있어요.')
     setBusy(true)
     try {
-      const mycors = !context.url || context.url === mycorsUrl
+      const mycors = !context.url || isMycorsUrl(context.url)
         ? await requestMycors(requested, controller.signal) : null
       const payload = mycors ?? await requestFeed(context.url, controller.signal)
       window.clearTimeout(timeout)
@@ -143,5 +143,5 @@ export function useFeed(book: Book, url: string, commit: Commit, paused: boolean
     return result
   }, [book, verified])
   const refresh = useCallback(() => { void run(true) }, [run])
-  return { status, refresh, busy, staleKeys, mycors: !url || url === mycorsUrl }
+  return { status, refresh, busy, staleKeys, mycors: !url || isMycorsUrl(url) }
 }

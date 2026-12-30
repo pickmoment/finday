@@ -61,12 +61,11 @@ export async function requestFeed(input: string, signal: AbortSignal, fetcher: t
   return requestJson(publicFeedUrl(input), signal, fetcher)
 }
 
-export async function requestJson(url: string, signal: AbortSignal, fetcher: typeof fetch, allowMissing = false): Promise<unknown> {
+export async function requestJson(url: string, signal: AbortSignal, fetcher: typeof fetch): Promise<unknown> {
   const response = await fetcher(url, {
     method: 'GET', mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer',
     redirect: 'error', cache: 'no-store', signal, headers: { Accept: 'application/json' },
   })
-  if (allowMissing && response.status === 404) return { data: [] }
   if (!response.ok) throw new Error('시세 서버가 요청을 처리하지 못했어요. HTTP ' + response.status)
   try { return await response.json() }
   catch { throw new Error('시세 서버의 응답을 JSON 형식으로 읽을 수 없어요.') }
