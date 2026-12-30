@@ -157,7 +157,7 @@ function Workspace({slot,switchTo}:{slot:StorageSlot;switchTo:(slot:StorageSlot)
       {install && <button className="btn" onClick={()=>{void install.prompt();promptInstall=null;setInstall(null)}}><Download size={17}/> 앱 설치</button>}
       <FeedSettings url={url} change={next=>{set('feed:'+slot,next);changeUrl(next)}}/>
     </Settings>}
-    {modal==='quotes' && <Quotes book={book} close={close} commit={commit} feed={url?feed:undefined} settings={()=>show('settings')}/>}
+    {modal==='quotes' && <Quotes book={book} close={close} commit={commit} feed={feed} settings={()=>show('settings')}/>}
     {modal && typeof modal==='object' && ('account' in modal ?
       <AccountOverlay book={book} route={modal.account} close={close} commit={commit}/>:
       <InvestmentOverlay book={book} route={modal.invest} close={close} open={invest} addAccount={addAccount} commit={commit} editQuotes={editQuotes}/>)}

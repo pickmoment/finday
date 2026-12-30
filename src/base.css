@@ -70,6 +70,18 @@ html{scroll-padding-block:20px 100px}
 .callout{background:#f3f7f7;border-radius:14px;font-size:14px;color:#425c61;padding:16px}
 .callout p{margin-top:5px}
 .quote-row small{display:block;font-size:12px}
+.invest-form .stock-search{padding:14px;background:var(--bg);border-radius:14px;font-size:14px}
+.stock-results .badge{color:var(--green);background:var(--soft)}
+.stock-search [role=status]:empty{display:none}
+.stock-search{display:grid;gap:7px;min-width:0}
+.stock-search .split{gap:8px}
+.stock-results{max-height:36dvh;overflow:auto;border-block:1px solid var(--line)}
+.stock-results .split{width:100%;text-align:left;padding:10px 4px;font-size:14px}
+.stock-results .split+.split{border-top:1px solid var(--line)}
+.stock-results .split>span:last-child{text-align:right;flex:none}
+.stock-results small{display:block;font-size:12px}
+.stock-results small:not(.positive,.negative){color:var(--muted)}
+.stock-results button:hover{background:var(--soft)}
 .quote-row input[type=number]{max-width:43%;text-align:right}
 .demo-note{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px;font-size:13px;color:var(--muted);margin-top:30px}
 .demo-note button{font-weight:650;color:var(--green);margin-left:4px}

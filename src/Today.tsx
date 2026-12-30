@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import { Plus, PencilLine, ChevronRight, ArrowDownRight, ArrowUpRight, Clock3, CircleCheck, CalendarDays, Wallet, ChartNoAxesCombined, Layers, CircleAlert, Bell, BookOpen, ArrowRight } from 'lucide-react'
+import { Plus, PencilLine, Search, ChevronRight, ArrowDownRight, ArrowUpRight, Clock3, CircleCheck, CalendarDays, Wallet, ChartNoAxesCombined, Layers, CircleAlert, Bell, BookOpen, ArrowRight } from 'lucide-react'
 import type { Book, InvestmentRoute, Position } from './types'
 import { threshold } from './ledger'
 import { won, fmt, signed, pct, dateKey, dateTime, moneyDigits } from './ui'
@@ -72,7 +72,7 @@ export function Today({book,open,editQuotes,addAccount,goAccounts,goAnalytics,no
     <div className="page-head today-head">
       <div className="day-title"><h1>오늘의 자산</h1><span>{new Date(now).toLocaleDateString('ko-KR',{month:'long',day:'numeric',weekday:'long'})}</span></div>
       <div className="actions">
-        {items.length>0 && <button className="btn" onClick={editQuotes}><PencilLine size={17}/>시세 입력</button>}
+        <button className="btn" onClick={editQuotes}><Search size={17}/>시세 조회</button>
         {broker?<button className="btn primary" onClick={()=>open({mode:'new'})}><Plus size={19}/> 매수 기록</button>:
           <button className="btn primary" onClick={addAccount}><Plus size={18}/>{hasAccount?'증권 계좌 추가':'첫 계좌 만들기'}</button>}
       </div>

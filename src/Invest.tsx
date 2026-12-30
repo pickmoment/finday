@@ -8,6 +8,7 @@ import { keyFor, soldCost, threshold } from './ledger'
 import { convertMoney, currencyNames, inputAmount, parseAmount, scale, unit, validRate } from './money'
 import type { Account, Action, Book, Commit, Currency, Entry, InvestmentRoute, Plan, Position, Quote, Stage } from './types'
 import { dateTime, fmt, Modal, pct, signed, won } from './ui'
+import { StockSearch } from './StockSearch'
 import './invest.css'
 
 type NoteFilter = 'all' | Position['status']
@@ -237,7 +238,7 @@ function InvestmentDetail({ book, position, open, editQuotes }: {
     {position.status !== 'closed' && <section className="invest-summary" aria-label="보유 및 시세 정보">
       <div className="invest-section-title">
         <h3>{position.status === 'watch' ? '종목 시세' : '보유 현황'}</h3>
-        <button type="button" className="invest-inline-button" onClick={editQuotes}><Pencil size={14} aria-hidden="true" /> 시세 입력</button>
+        <button type="button" className="invest-inline-button" onClick={editQuotes}><Search size={14} aria-hidden="true" /> 시세 조회</button>
       </div>
       <dl className="invest-data">
         <div>
@@ -629,6 +630,15 @@ function OpenForm({ mode, book, open, commit, close, addAccount }: {
         {accounts.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.currency}</option>)}
       </select>
     </Field>
+    <StockSearch select={stock => {
+      if (currency !== stock.currency) chooseCurrency(stock.currency)
+      setName(stock.name.slice(0, 60))
+      setCode(stock.code)
+    }}/>
+    <div className="invest-fields">
+      <Field label="종목명"><input required value={name} onChange={(event) => setName(event.target.value)} maxLength={60} placeholder="예: 삼성전자" /></Field>
+      <Field label="종목 코드" optional><input value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} maxLength={currency === 'KRW' ? 6 : 15} pattern={currency === 'KRW' ? '[A-Z0-9]{6}' : '[A-Z0-9][A-Z0-9.\\-]{0,14}'} placeholder={currency === 'KRW' ? '6자리 영문·숫자' : '예: AAPL, BRK.B'} /></Field>
+    </div>
     <Field label="거래 통화" hint="체결가, 수수료, 시세와 손절·익절 기준에 적용돼요.">
       <select value={currency} onChange={e=>chooseCurrency(e.target.value as Currency)}>
         {Object.entries(currencyNames).map(([code,title])=><option key={code} value={code}>{title} ({code}){account?.currency===code?' · 계좌 통화':''}</option>)}
@@ -638,10 +648,6 @@ function OpenForm({ mode, book, open, commit, close, addAccount }: {
       <input type="number" inputMode="decimal" required min="0.000001" step="0.000001" placeholder="원화 환율 입력" value={rate} onChange={e=>setRate(e.target.value)} />
     </Field> : account && currency!==account.currency && <p className="invest-subtle">{rateSummary(rates,currency,account.currency)} · 계좌에서 환율 수정</p>}
     {currencyChanged && <p className="invest-subtle" role="status">거래 통화가 바뀌어 이전 금액을 지웠어요. {currency} 기준으로 다시 입력해 주세요.</p>}
-    <div className="invest-fields">
-      <Field label="종목명"><input required value={name} onChange={(event) => setName(event.target.value)} maxLength={60} placeholder="예: 솔빛전자" /></Field>
-      <Field label="종목 코드" optional><input value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} maxLength={currency === 'KRW' ? 6 : 15} pattern={currency === 'KRW' ? '[A-Z0-9]{6}' : '[A-Z0-9][A-Z0-9.\\-]{0,14}'} placeholder={currency === 'KRW' ? '6자리 영문·숫자' : '예: AAPL, BRK.B'} /></Field>
-    </div>
     {duplicate && <div className="invest-summary">
       <p className="invest-subtle">이 계좌에서 {duplicate.name} 투자 노트를 작성 중이에요.</p>
       <button type="button" className="invest-inline-button" onClick={() => open({ mode: 'detail', id: duplicate.id })}>기존 노트 열기 <ChevronRight size={15} aria-hidden="true" /></button>
