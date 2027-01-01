@@ -34,7 +34,7 @@ export function monthlyAssets(book: Book): Month[] {
   for (const e of book.journal) {
     if (e.type === 'quotes') {
       for (const q of e.quotes) bucket(q.at).prices.set(q.key, q.price)
-    } else if (e.type !== 'editAmount') bucket(e.at).events.push(e)
+    } else if (e.type !== 'editAmount' && e.type !== 'editInvestment') bucket(e.at).events.push(e)
   }
   const currencies = new Map(book.accounts.map(a => [a.id, a.currency]))
   const deltas = new Map<string, { cash: number; flow: number }>()

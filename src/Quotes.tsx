@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react'
 import type { Book, Commit, Quote } from './types'
 import { Modal, dateTime, won } from './ui'
 import { parseAmount, scale, unit } from './money'
+import { threshold } from './ledger'
 import { StockSearch } from './StockSearch'
 
 const sources={manual:'직접 입력',demo:'예시',auto:'자동 조회',delayed:'이전 시세'}
@@ -49,15 +50,18 @@ export function Quotes({book,commit,close,feed,settings}:{
       <button className="btn small" type="button" onClick={feed.refresh} disabled={feed.busy || pending}><RefreshCw size={16}/>{feed.busy?'조회 중':'지금 시세 조회'}</button>
     </div> : <p className="callout">{feed.mycors?'투자 기록에 국내 종목 코드(KRW)나 미국 티커(USD)를 등록하면 한 번에 갱신할 수 있어요.':'코드를 등록한 보유·관심 종목이 없어요.'}</p>}
     {unique.length>0 && <form className="stack" onSubmit={save}>
-      <p className="small-text muted">직접 입력할 때는 가격을 적은 종목만 갱신해요. 같은 통화·종목의 모든 계좌에 적용되며 15분이 지나면 참고용으로 표시해요.</p>
+      <p className="small-text muted">조회 결과는 종목별 최근 시세에 바로 표시돼요. 가격을 직접 입력할 때는 값을 적은 종목만 갱신해요.</p>
       {unique.map(p=>{
         const q=book.quotes.get(p.key)
-        return <label key={p.key} className="split quote-row">
-          <span><strong>{p.name}</strong>{p.status==='watch' && <small> · 매수 계획</small>}
-            <small className="muted">{p.code && p.code+' · '}{q?sources[q.source]+' · '+won(q.price,p.currency):p.currency+' · 시세 미입력'}</small>
-            {q && <small className="muted">{dateTime(q.at)}</small>}</span>
-          <input type="number" inputMode={scale(p.currency)===1?'numeric':'decimal'} aria-label={p.name+' 현재가 ('+unit(p.currency)+')'} min={1/scale(p.currency)} step={1/scale(p.currency)} placeholder={'현재가 ('+unit(p.currency)+')'} value={inputs.get(p.key)??''} onChange={e=>update(new Map(inputs).set(p.key,e.target.value))}/>
-        </label>
+        return <div key={p.key} className="split quote-row">
+          <div>
+            <strong>{p.name}</strong>
+            <small className="muted">{p.code && p.code+' · '}{p.currency}{p.status==='watch' && ' · 매수 계획'}</small>
+            <div className="quote-row-price"><span className="muted">최근 시세</span><strong>{q?won(q.price,p.currency):'미입력'}</strong></div>
+            {q && <small className="muted">{threshold(p,q)==='stale'?sources.delayed:sources[q.source]} · {dateTime(q.at)}</small>}
+          </div>
+          <input type="number" inputMode={scale(p.currency)===1?'numeric':'decimal'} aria-label={p.name+' 직접 입력 ('+unit(p.currency)+')'} min={1/scale(p.currency)} step={1/scale(p.currency)} placeholder={'직접 입력 ('+unit(p.currency)+')'} value={inputs.get(p.key)??''} onChange={e=>update(new Map(inputs).set(p.key,e.target.value))}/>
+        </div>
       })}
       <label className="field">시세 기준 시각 (비우면 현재 시각)
         <input type="datetime-local" value={asOf} onChange={e=>time(e.target.value)}/>

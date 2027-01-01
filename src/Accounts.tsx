@@ -1,8 +1,10 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Archive, ArrowDownLeft, ArrowLeftRight, ArrowRight, ArrowUpRight, Check, ChevronRight, CirclePlus, Eye, EyeOff, History, Landmark, Pencil, Plus, RefreshCw, SlidersHorizontal, TrendingUp, Undo2, Wallet } from 'lucide-react'
+import { Archive, ArrowDownLeft, ArrowLeftRight, ArrowRight, ArrowUpRight, Check, ChevronRight, CirclePlus, Eye, EyeOff, History, Landmark, Pencil, Plus, RefreshCw, SlidersHorizontal, Table2, TrendingUp, Undo2, Wallet } from 'lucide-react'
 import type { Account, AccountRoute, Action, Book, Commit, Currency, Movement, OpeningBalance } from './types'
-import { accountCash, convertMoney, currencyNames, inputAmount, parseAmount, relabelAmount, scale, toKrw, unit, validRate } from './money'
-import { dateTime, isPrivate, Modal, signed, won } from './ui'
+import { accountCash, convertMoney, currencyNames, inputAmount, parseAmount, relabelAmount, scale, toKrw, unit } from './money'
+import { resolveRate } from './exchangeRates'
+import { dateTime, isPrivate, maskedAccountNumber, Modal, signed, won } from './ui'
+import { AccountSummary } from './AccountSummary'
 import './accounts.css'
 
 const titles: Record<AccountRoute['mode'], string> = {
@@ -15,15 +17,10 @@ const kindName = (account: Account) => account.kind === 'broker' ? '증권 계�
 const cashName = (account: Account) => account.kind === 'broker' ? '예수금' : '현금 잔액'
 const formatRate = (rate: number) => rate.toLocaleString('ko-KR', { maximumFractionDigits: 6 })
 
-function maskedNumber(number: string) {
-  const digits = number.replace(/\D/g, '')
-  return !isPrivate() && digits.length > 4 ? '•••• ' + digits.slice(-4) : '••••'
-}
-
 function AccountNumber({ number }: { number: string }) {
   const [shown, setShown] = useState(false)
   const hidden = isPrivate()
-  return <div className="acc-number"><span>계좌번호</span><strong>{shown && !hidden ? number : maskedNumber(number)}</strong>
+  return <div className="acc-number"><span>계좌번호</span><strong>{shown && !hidden ? number : maskedAccountNumber(number)}</strong>
     {!hidden && <button type="button" className="acc-inline" aria-label={shown ? '계좌번호 숨기기' : '계좌번호 보기'} aria-pressed={shown} onClick={() => setShown(!shown)}>{shown ? <EyeOff size={15} /> : <Eye size={15} />}</button>}
   </div>
 }
@@ -105,23 +102,27 @@ function HistoryList({ book, account, open }: { book: Book; account: Account; op
   </div>
 }
 
-type AccountsPageProps = { book: Book; open: (r: AccountRoute) => void; invest: (id: string) => void }
+type AccountsPageProps = { book: Book; open: (r: AccountRoute) => void; invest: (id: string) => void; summary: boolean }
 
-export function AccountsPage({ book, open, invest }: AccountsPageProps) {
+export function AccountsPage({ book, open, invest, summary }: AccountsPageProps) {
   const [selected, setSelected] = useState('')
   const [showArchived, setShowArchived] = useState(false)
   const active = book.accounts.filter(a => !a.archived)
   const archivedCount = book.accounts.length - active.length
   const accounts = showArchived || !active.length ? book.accounts : active
   const current = accounts.find(a => a.id === selected) ?? accounts[0]
-  const portfolio = current && holdings(book, current)
+  const portfolio = !summary && current && holdings(book, current)
   const rate = current && book.rates.get(current.currency)
   return <div className="acc-page">
-    <div className="page-head"><div><h1>계좌</h1><p className="acc-subtitle">계좌별 자산과 자금의 흐름을 확인하세요.</p></div><div className="actions">
+    <div className="page-head"><div><h1>{summary ? '계좌 전체 합산' : '계좌'}</h1><p className="acc-subtitle">{summary ? '계좌나 개별 항목을 체크해 원화로 합산하세요.' : '계좌별 자산과 자금의 흐름을 확인하세요.'}</p></div><div className="actions">
       {active.length >= 2 && <button className="btn" onClick={() => open({ mode: 'transfer', id: current && !current.archived ? current.id : active[0].id })}><ArrowLeftRight size={16} /> 계좌 이체</button>}
       <button className="btn primary" onClick={() => open({ mode: 'account' })}><Plus size={17} /> 계좌 추가</button>
     </div></div>
-    {!current || !portfolio ? <section className="card acc-empty"><span className="acc-bank-icon"><Wallet /></span><h2>첫 계좌를 만들어 보세요</h2><p>별명과 현재 잔액을 입력하면 자산 기록을 시작할 수 있어요.</p>
+    <nav className="acc-views" aria-label="계좌 보기">
+      <a href="#accounts" aria-current={summary ? undefined : 'page'}><Wallet size={16} aria-hidden="true" />계좌별 보기</a>
+      <a href="#account-summary" aria-current={summary ? 'page' : undefined}><Table2 size={16} aria-hidden="true" />전체 합산</a>
+    </nav>
+    {summary ? <AccountSummary book={book} /> : !current || !portfolio ? <section className="card acc-empty"><span className="acc-bank-icon"><Wallet /></span><h2>첫 계좌를 만들어 보세요</h2><p>별명과 현재 잔액을 입력하면 자산 기록을 시작할 수 있어요.</p>
       <button className="btn primary" onClick={() => open({ mode: 'account' })}><CirclePlus size={16} /> 첫 계좌 만들기</button>
     </section> : <div className="acc-layout">
       <section className="card acc-selector" aria-label="내 계좌 목록"><div className="acc-panel-title"><h2>내 계좌</h2><span>{accounts.length}개</span></div>
@@ -188,7 +189,7 @@ function localTime(value: number) {
 }
 
 type EntryFormProps = {
-  close: () => void; commit: Commit; action: () => Action; effectiveAt?: string; label?: string; disabled?: boolean; children: ReactNode
+  close: () => void; commit: Commit; action: () => Action | Promise<Action>; effectiveAt?: string; label?: string; disabled?: boolean; children: ReactNode
 }
 
 function EntryForm({ close, commit, action, effectiveAt, label = '저장', disabled, children }: EntryFormProps) {
@@ -198,14 +199,17 @@ function EntryForm({ close, commit, action, effectiveAt, label = '저장', disab
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (pending.current || disabled) return
+    const form = e.currentTarget
     pending.current = true
     setSaving(true)
     setError('')
     try {
       const time = effectiveAt ? new Date(effectiveAt).getTime() : undefined
       if (time !== undefined && (!Number.isFinite(time) || time > Date.now())) throw new Error('현재 또는 이전의 적용 시각을 입력해 주세요.')
-      await commit(action(), time)
-      close()
+      const next = await action()
+      if (!form.isConnected) return
+      await commit(next, time)
+      if (form.isConnected) close()
     } catch (err) { setError(err instanceof Error ? err.message : '저장하지 못했어요. 다시 시도해 주세요.') }
     finally { pending.current = false; setSaving(false) }
   }
@@ -228,23 +232,18 @@ function readAmount(value: string, currency: Currency, allowZero = false) {
   return result
 }
 
-function readRate(value: string) {
-  const rate = Number(value)
-  if (!validRate(rate)) throw new Error('환율은 0보다 큰 값으로 소수점 여섯째 자리까지 입력해 주세요.')
-  return rate
-}
-
 function RateField({ currency, value, change }: { currency: Currency; value: string; change: (v: string) => void }) {
-  return <label className="field">기준 환율 · 1 {currency}당 원화<input type="number" inputMode="decimal" min="0.000001" step="0.000001" required value={value} placeholder="원화 환율 입력" onChange={e => change(e.target.value)} /><small>같은 통화의 모든 계좌와 종목 평가, 새 거래의 결제액 계산에 적용돼요. 이미 저장한 결제액은 유지돼요.</small></label>
+  const automatic = currency === 'USD'
+  return <label className="field">기준 환율 · 1 {currency}당 원화{automatic && ' (선택)'}<input type="number" inputMode="decimal" min="0.000001" step="0.000001" required={!automatic} value={value} placeholder={automatic ? '비워 두면 최신 기준 환율 적용' : '원화 환율 입력'} onChange={e => change(e.target.value)} /><small>{automatic && '비워 두면 저장할 때 Frankfurter에서 최신 달러 기준 환율을 가져와요. '}같은 통화의 모든 계좌와 종목 평가, 새 거래의 결제액 계산에 적용돼요. 이미 저장한 결제액은 유지돼요.</small></label>
 }
 
 type BalanceDraft = { currency: Currency; cash: string; rate: string }
 const emptyBalance = (currency: Currency): BalanceDraft => ({ currency, cash: '0', rate: '' })
 
-function openingBalance(book: Book, draft: BalanceDraft): OpeningBalance {
+async function openingBalance(book: Book, draft: BalanceDraft): Promise<OpeningBalance> {
   const { currency } = draft
   return { currency, cash: readAmount(draft.cash, currency, true),
-    ...(currency !== 'KRW' && !book.rates.has(currency) ? { rate: readRate(draft.rate) } : {}) }
+    ...(currency !== 'KRW' && !book.rates.has(currency) ? { rate: await resolveRate(currency, draft.rate) } : {}) }
 }
 
 function BalanceFields({ book, draft, available, change }: {
@@ -270,7 +269,7 @@ function AddCurrencyForm({ book, account, close, commit }: AccountOverlayProps &
   const [draft, change] = useState(() => emptyBalance(available[0]))
   const [effectiveAt, setEffectiveAt] = useState('')
   return <EntryForm commit={commit} close={close} effectiveAt={effectiveAt} label="통화 추가"
-    action={() => ({ type: 'addCurrency', accountId: account.id, ...openingBalance(book, draft) })}>
+    action={async () => ({ type: 'addCurrency', accountId: account.id, ...await openingBalance(book, draft) })}>
     <p className="acc-form-note">{account.name}에 이미 보유한 금액을 입력하세요. 새로 입금하거나 환전하려면 시작 잔액을 0으로 두세요.</p>
     <BalanceFields book={book} draft={draft} available={available} change={change} />
     <details className="acc-date"><summary>기록 시작일 {effectiveAt ? '지정됨' : '· 현재 시각'}</summary>
@@ -301,7 +300,7 @@ function AccountProfile({ book, route, close, commit }: AccountOverlayProps) {
     try { preview = won(relabelAmount(account.cash,account.currency,currency),currency) }
     catch (err) { blocked = (err as Error).message }
   }
-  function action(): Action {
+  async function action(): Promise<Action> {
     const nextName = name.trim()
     if (!nextName) throw new Error('계좌 별명을 입력해 주세요.')
     if (nextName !== account?.name.trim() && book.accounts.some(a => !a.archived && a.id !== account?.id && a.name.trim() === nextName)) throw new Error('이미 사용 중인 계좌 별명이에요.')
@@ -310,10 +309,10 @@ function AccountProfile({ book, route, close, commit }: AccountOverlayProps) {
     if (editing) {
       if (!account) throw new Error('수정할 계좌를 찾을 수 없어요.')
       return { type: 'editAccount', accountId: account.id, name: nextName, accountNumber,
-        ...(changing ? {unitChange:{from:account.currency, to:currency, ...(firstRate?{rate:readRate(rate)}:{})}} : {}) }
+        ...(changing ? {unitChange:{from:account.currency, to:currency, ...(firstRate?{rate:await resolveRate(currency, rate)}:{})}} : {}) }
     }
     return { type: 'account', name: nextName, kind, cash: readAmount(cash, currency, true), currency, accountNumber,
-      ...(additional.length ? { additional: additional.map(d => openingBalance(book, d)) } : {}), ...(firstRate ? { rate: readRate(rate) } : {}) }
+      ...(additional.length ? { additional: await Promise.all(additional.map(d => openingBalance(book, d))) } : {}), ...(firstRate ? { rate: await resolveRate(currency, rate) } : {}) }
   }
   return <EntryForm commit={commit} close={close} action={action} effectiveAt={effectiveAt} disabled={!!blocked} label={changing?'통화 단위 변경 및 저장':'저장'}>
     <label className="field">계좌 별명<input autoFocus placeholder="생활비 통장" value={name} onChange={e => setName(e.target.value)} required /></label>
@@ -342,7 +341,7 @@ function AccountProfile({ book, route, close, commit }: AccountOverlayProps) {
     {!editing && unused.length > 0 && <button className="btn small" type="button" onClick={() => setAdditional([...additional, emptyBalance(unused[0])])}><Plus size={15} /> 통화 추가</button>}
     {numberMode === 'replace' ? <label className="field">계좌번호 (선택)<input type={isPrivate() ? 'password' : 'text'} autoComplete="off" spellCheck={false} maxLength={40} value={number} onChange={e => setNumber(e.target.value)} placeholder="숫자, 공백, 하이픈" />
       {editing && account?.accountNumber && <small>비워 두고 저장하면 기존 번호가 삭제돼요.</small>}</label> :
-      <div className="acc-profile-number"><strong>계좌번호</strong>{numberMode === 'keep' ? <div><span>{maskedNumber(account?.accountNumber ?? '')}</span><button className="acc-inline" type="button" onClick={() => setNumberMode('replace')}>변경</button><button className="acc-inline" type="button" onClick={() => setNumberMode('remove')}>삭제</button></div> :
+      <div className="acc-profile-number"><strong>계좌번호</strong>{numberMode === 'keep' ? <div><span>{maskedAccountNumber(account?.accountNumber ?? '')}</span><button className="acc-inline" type="button" onClick={() => setNumberMode('replace')}>변경</button><button className="acc-inline" type="button" onClick={() => setNumberMode('remove')}>삭제</button></div> :
         <div><span>저장하면 번호가 삭제돼요.</span><button className="acc-inline" type="button" onClick={() => setNumberMode('keep')}>삭제 취소</button></div>}</div>}
     {!editing && <details className="acc-date"><summary>기록 시작일 {effectiveAt ? '지정됨' : '· 현재 시각'}</summary>
       <label className="field">시작 시각<input type="datetime-local" value={effectiveAt} onChange={e => setEffectiveAt(e.target.value)} />
@@ -354,7 +353,7 @@ function AccountProfile({ book, route, close, commit }: AccountOverlayProps) {
 function ExchangeRateForm({ book, currency, commit, close }: Pick<AccountOverlayProps, 'book' | 'commit' | 'close'> & { currency: Currency }) {
   const shared = book.rates.get(currency)
   const [value, setValue] = useState(shared ? String(shared.rate) : '')
-  return <EntryForm commit={commit} close={close} action={() => ({ type: 'rate', currency, rate: readRate(value) })}>
+  return <EntryForm commit={commit} close={close} action={async () => ({ type: 'rate', currency, rate: await resolveRate(currency, value) })}>
     {shared && <div className="acc-shared-rate">현재 환율 <strong>1 {currency} = {formatRate(shared.rate)}원</strong><small>{dateTime(shared.at)} 기준</small></div>}
     <RateField currency={currency} value={value} change={setValue} />
   </EntryForm>

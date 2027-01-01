@@ -2,10 +2,15 @@ import { useEffect, useRef, useId, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import type { Currency } from './types'
 import { scale } from './money'
+import { CalculatorButton, CalculatorPanel } from './Calculator'
 
 let privacy = false
 export function setPrivacy(value: boolean) { privacy = value }
 export function isPrivate() { return privacy }
+export function maskedAccountNumber(number: string) {
+  const digits = number.replace(/\D/g, '')
+  return !privacy && digits.length > 4 ? '•••• ' + digits.slice(-4) : '••••'
+}
 const num = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 2})
 export const fmt = (n: number) => privacy ? '••••' : num.format(n)
 const decimal = new Intl.NumberFormat('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:4})
@@ -25,7 +30,8 @@ export function Modal({title,close,children,wide=false}:{title:string;close:()=>
   },[])
   useEffect(()=>{ ref.current?.scrollTo(0,0) },[title])
   return <dialog className={wide?'modal wide':'modal'} ref={ref} aria-labelledby={id} onCancel={e=>{e.preventDefault(); close()}}>
-    <div className="modal-top"><h2 id={id}>{title}</h2><button className="icon-btn" aria-label="닫기" type="button" onClick={close}><X size={21}/></button></div>
+    <div className="modal-top"><h2 id={id}>{title}</h2><div className="modal-top-actions"><CalculatorButton /><button className="icon-btn" aria-label="닫기" type="button" onClick={close}><X size={21}/></button></div></div>
+    <CalculatorPanel />
     <div className="modal-body">{children}</div>
   </dialog>
 }

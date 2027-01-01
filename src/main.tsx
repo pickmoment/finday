@@ -14,16 +14,21 @@ import { Settings } from './Settings'
 import { Today } from './Today'
 import { Quotes } from './Quotes'
 import { FeedSettings,useFeed } from './Feed.tsx'
+import { CalculatorButton, CalculatorPanel, CalculatorProvider } from './Calculator'
 
 type Overlay = 'books'|'settings'|'quotes'|{account:AccountRoute}|{invest:InvestmentRoute}|null
 type Portfolio = {revision:number;data:Entry[];book:Book}
-const pages=[['오늘',LayoutGrid],['계좌',Wallet],['투자 노트',NotebookPen],['분석',ChartNoAxesColumn]] as const
+const pages=[['today','오늘',LayoutGrid],['accounts','계좌',Wallet],['notes','투자 노트',NotebookPen],['analytics','분석',ChartNoAxesColumn]] as const
+type Page = (typeof pages)[number][0] | 'account-summary'
 function get(key:string){try{return localStorage.getItem('finday:'+key)??''}catch{return ''}}
 function set(key:string,value:string){try{localStorage.setItem('finday:'+key,value)}catch{/* 비공개 창에서는 현재 세션에만 적용 */}}
-const initialPage=()=>Math.max(0,['today','accounts','notes','analytics'].indexOf(location.hash.slice(1)))
+function initialPage():Page{
+  const hash=location.hash.slice(1)
+  return hash==='account-summary'?hash:pages.find(([id])=>id===hash)?.[0]??'today'
+}
 function App(){
   const [slot,change]=useState<StorageSlot>(get('book')==='personal'?'personal':'demo')
-  return <Workspace key={slot} slot={slot} switchTo={next=>{set('book',next);change(next)}}/>
+  return <CalculatorProvider><Workspace key={slot} slot={slot} switchTo={next=>{set('book',next);change(next)}}/></CalculatorProvider>
 }
 function Workspace({slot,switchTo}:{slot:StorageSlot;switchTo:(slot:StorageSlot)=>void}){
   const demo=slot==='demo'
@@ -46,8 +51,8 @@ function Workspace({slot,switchTo}:{slot:StorageSlot;switchTo:(slot:StorageSlot)
   const addAccount=()=>account({mode:'account',kind:'broker'})
   const invest=(route:InvestmentRoute)=>show({invest:route})
   const editQuotes=()=>show('quotes')
-  function navigate(to:number){
-    location.hash=['today','accounts','notes','analytics'][to]
+  function navigate(to:Page){
+    location.hash=to
     setPage(to); close();window.scrollTo(0,0)
   }
   useEffect(()=>{
@@ -122,26 +127,29 @@ function Workspace({slot,switchTo}:{slot:StorageSlot;switchTo:(slot:StorageSlot)
   setPrivacy(privacy)
   if(!portfolio) return <main className="first-use"><img src="./mark.svg" width="46" alt="FinDay"/>{failure||'장부를 불러오는 중이에요.'}{failure && <button className="btn" onClick={()=>location.reload()}>다시 시도</button>}</main>
   const toggle=()=>{set('privacy',privacy?'off':'on');hide(!privacy)}
-  const choose=(target:StorageSlot)=>{if(target===slot) close();else {navigate(0);switchTo(target)}}
+  const choose=(target:StorageSlot)=>{if(target===slot) close();else {navigate('today');switchTo(target)}}
+  const accountPage=page==='accounts'||page==='account-summary'
   return <>
     <header className="appbar"><div className="wrap nav-inner">
-      <button className="brand" onClick={()=>navigate(0)}><img src="./mark.svg" alt=""/>FinDay</button>
+      <button className="brand" onClick={()=>navigate('today')}><img src="./mark.svg" alt=""/>FinDay</button>
       <nav className="nav-links" aria-label="주 메뉴">
-        {pages.map(([label,Icon],i)=><button key={label} aria-current={page===i?'page':undefined} onClick={()=>navigate(i)}><Icon size={21}/>{label}</button>)}
+        {pages.map(([id,label,Icon])=><button key={id} aria-current={id===page || (id==='accounts' && accountPage)?'page':undefined} onClick={()=>navigate(id)}><Icon size={21}/>{label}</button>)}
       </nav>
       <div className="top-tools">
         <button className="book-switch" onClick={()=>show('books')}>{demo?'예시 장부':'내 장부'}<ChevronDown size={15}/></button>
+        <CalculatorButton/>
         <button className="icon-btn" onClick={toggle} aria-label={privacy?'금액 보기':'금액 가리기'}>{privacy?<EyeOff size={20}/>:<Eye size={20}/>}</button>
         <button aria-label="설정" className="icon-btn" onClick={()=>show('settings')}><Settings2 size={21}/></button>
       </div>
     </div></header>
+    {!modal && <CalculatorPanel/>}
     <main className="wrap app-main">
       {!online && <div className="system-msg">오프라인입니다. 기록은 이 기기에 저장되며 자동 시세는 마지막 조회값입니다.</div>}
       {failure && <div className="system-msg">{failure}</div>}
-      {page===0 && <Today book={book} now={now} open={invest} editQuotes={editQuotes} addAccount={addAccount} goAccounts={()=>navigate(1)} goAnalytics={()=>navigate(3)} demo={demo}/>}
-      {page===1 && <AccountsPage book={book} open={account} invest={id=>invest({mode:'detail',id})}/>}
-      {page===2 && <NotesPage book={book} open={invest}/>}
-      {page===3 && <Analytics book={book} open={invest}/>}
+      {page==='today' && <Today book={book} now={now} open={invest} editQuotes={editQuotes} addAccount={addAccount} goAccounts={()=>navigate('accounts')} goAnalytics={()=>navigate('analytics')} demo={demo}/>}
+      {accountPage && <AccountsPage book={book} open={account} invest={id=>invest({mode:'detail',id})} summary={page==='account-summary'}/>}
+      {page==='notes' && <NotesPage book={book} open={invest}/>}
+      {page==='analytics' && <Analytics book={book} open={invest}/>}
       {demo && <div className="demo-note"><CircleHelp size={16}/>예시 장부의 기록은 내 장부와 분리됩니다.<button onClick={()=>choose('personal')}>내 장부 열기</button></div>}
     </main>
     {modal==='books' && <Modal title="장부 선택" close={close}><div className="stack">

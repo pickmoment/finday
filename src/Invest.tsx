@@ -5,9 +5,11 @@ import {
   ClipboardList, Pencil, Plus, Search, Trash2, X,
 } from 'lucide-react'
 import { keyFor, soldCost, threshold } from './ledger'
-import { convertMoney, currencyNames, inputAmount, parseAmount, scale, unit, validRate } from './money'
-import type { Account, Action, Book, Commit, Currency, Entry, InvestmentRoute, Plan, Position, Quote, Stage } from './types'
+import { convertMoney, currencyNames, inputAmount, parseAmount, scale, unit } from './money'
+import { resolveRate } from './exchangeRates'
+import type { Account, Action, Book, Commit, Currency, Entry, InvestmentRoute, JournalEntry, Plan, Position, Quote, Stage } from './types'
 import { dateTime, fmt, Modal, pct, signed, won } from './ui'
+import { BrokerAccountPicker } from './BrokerAccountPicker'
 import { StockSearch } from './StockSearch'
 import './invest.css'
 
@@ -149,9 +151,9 @@ function PriceRange({ position, quote }: { position: Position; quote: Quote | un
   </div>
 }
 
-function InvestmentHistory({ position, accountCurrency }: { position: Position; accountCurrency: Currency }) {
+function InvestmentHistory({ position, accountCurrency, edit }: { position: Position; accountCurrency: Currency; edit?: (entryId: string) => void }) {
   const { currency } = position
-  const entries: { entry: Entry; title: string; memo: string; info?: string; changes?: ReactNode }[] = []
+  const entries: { entry: JournalEntry; title: string; memo: string; info?: string; changes?: ReactNode }[] = []
   let priorPlan: Plan | undefined
   let remainingQty = 0
   for (const entry of position.events) {
@@ -186,7 +188,13 @@ function InvestmentHistory({ position, accountCurrency }: { position: Position; 
     <h3>판단 및 체결 이력</h3>
     <ol className="invest-history">
       {entries.reverse().map(({ entry, title, memo, info, changes }) => <li key={entry.id}>
-        <div className="invest-history-heading"><h4>{title}</h4><time dateTime={new Date(entry.at).toISOString()}>{dateTime(entry.at)}</time></div>
+        <div className="invest-history-heading">
+          <h4>{title}{entry.investmentEditedAt !== undefined && <span className="invest-history-edited" title={dateTime(entry.investmentEditedAt)}>수정됨</span>}</h4>
+          <div className="invest-history-controls">
+            <time dateTime={new Date(entry.at).toISOString()}>{dateTime(entry.at)}</time>
+            {edit && <button className="invest-inline-button" type="button" aria-label={`${title} 기록 수정`} onClick={() => edit(entry.id)}><Pencil size={14} aria-hidden="true" />수정</button>}
+          </div>
+        </div>
         {(info || entry.observed !== undefined) && <p className="invest-subtle">{[info, entry.observed === undefined ? '' : `판단 시세 ${won(entry.observed, currency)}`].filter(Boolean).join(' · ')}</p>}
         {memo && <p className="invest-plan-text">{memo}</p>}
         {'settlement' in entry && entry.settlement !== undefined && <p className="invest-subtle">계좌 {entry.type==='sell'?'입금':'출금'} {won(entry.settlement, entry.settlementCurrency ?? accountCurrency)}</p>}
@@ -301,7 +309,8 @@ function InvestmentDetail({ book, position, open, editQuotes }: {
       </ul>
     </section>}
 
-    <InvestmentHistory position={position} accountCurrency={account?.currency ?? currency} />
+    <InvestmentHistory position={position} accountCurrency={account?.currency ?? currency}
+      edit={account && !account.archived ? entryId => open({ mode: 'edit', id: position.id, entryId }) : undefined} />
   </div>
 }
 
@@ -459,7 +468,7 @@ function PlanFields({ draft, onChange, basis, currency, ideaRequired, levelsRequ
 }
 
 function SubmitForm({ commit, action, onBack, onSuccess, submit, effectiveTime = false, children }: PropsWithChildren<{
-  commit: Commit; action: () => Action; onBack: () => void; onSuccess: () => void; submit: string; effectiveTime?: boolean;
+  commit: Commit; action: () => Action | Promise<Action>; onBack: () => void; onSuccess: () => void; submit: string; effectiveTime?: boolean;
 }>) {
   const [error, setError] = useState('')
   const [effectiveAt, setEffectiveAt] = useState('')
@@ -475,7 +484,9 @@ function SubmitForm({ commit, action, onBack, onSuccess, submit, effectiveTime =
     try {
       const time = effectiveAt ? new Date(effectiveAt).getTime() : undefined
       if (time !== undefined && (!Number.isFinite(time) || time > Date.now())) throw new Error('적용 시각은 현재 시각 이내로 입력해 주세요.')
-      await commit(action(), time)
+      const next = await action()
+      if (!form.isConnected) return
+      await commit(next, time)
       if (form.isConnected) onSuccess()
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '저장하지 못했어요. 다시 시도해 주세요.')
@@ -512,7 +523,7 @@ function rateSummary(rates: Book['rates'], ...currencies: Currency[]) {
 }
 
 // Both forms use the same calculation for the displayed cash and saved settlement.
-function useSettlement(account: Account | undefined, currency: Currency, rates: Book['rates'], net: number, selling = false) {
+function useSettlement(account: Account | undefined, currency: Currency, rates: Book['rates'], net: number, selling = false, pendingRate = false) {
   const [actual, setActual] = useState('')
   const [selected, select] = useState<Currency>()
   const payment = selected ?? (account?.balances.has(currency) ? currency : account?.currency ?? currency)
@@ -520,22 +531,25 @@ function useSettlement(account: Account | undefined, currency: Currency, rates: 
   const cross = currency !== payment
   let estimate: number | undefined
   let error = ''
-  if (account && net >= 0 && Number.isSafeInteger(net)) {
+  if (account && !pendingRate && net >= 0 && Number.isSafeInteger(net)) {
     try { estimate = convertMoney(net, currency, payment, rates) }
     catch (reason) { error = reason instanceof Error ? reason.message : '환율을 확인해 주세요.' }
   }
   const value = cross && actual ? parseAmount(actual, payment) : estimate
-  const valid = value !== undefined && Number.isSafeInteger(value) && (net === 0 ? value === 0 : value > 0)
+  const validSettlement = (amount: number | undefined): amount is number =>
+    amount !== undefined && Number.isSafeInteger(amount) && (net === 0 ? amount === 0 : amount > 0)
+  const valid = validSettlement(value)
   const after = balance !== undefined && valid ? balance + (selling ? value : -value) : undefined
   return {
     payment,
     current: balance !== undefined ? won(balance, payment) : '—',
     reset: () => { setActual(''); select(undefined) },
-    fields: () => {
-      if (cross && !valid) throw Error(error || '계좌 결제 금액을 확인해 주세요.')
+    fields: (resolvedRates = rates) => {
+      const resolved = cross && !actual && resolvedRates !== rates ? convertMoney(net, currency, payment, resolvedRates) : value
+      if (cross && !validSettlement(resolved)) throw Error(error || '계좌 결제 금액을 확인해 주세요.')
       return {
         ...(payment !== account?.currency ? { settlementCurrency: payment } : {}),
-        ...(cross ? { settlement: value } : {}),
+        ...(cross ? { settlement: resolved } : {}),
       }
     },
     input: account && <>
@@ -551,7 +565,7 @@ function useSettlement(account: Account | undefined, currency: Currency, rates: 
       </Field>}
     </>,
     preview: account && <>
-      {cross && <div><dt>{selling?'계좌 입금':'계좌 출금'}</dt><dd>{valid ? won(value, payment) : error || '결제액 확인 필요'}</dd></div>}
+      {cross && <div><dt>{selling?'계좌 입금':'계좌 출금'}</dt><dd>{valid ? won(value, payment) : pendingRate ? '저장 시 최신 환율 적용' : error || '결제액 확인 필요'}</dd></div>}
       <div><dt>예상 예수금</dt><dd className={after !== undefined && after < 0 ? 'invest-loss' : undefined}>{after === undefined ? '—' : won(after, payment)}</dd></div>
     </>,
   }
@@ -574,14 +588,15 @@ function OpenForm({ mode, book, open, commit, close, addAccount }: {
   const [currency, setCurrency] = useState<Currency>(accounts[0]?.currency ?? 'KRW')
   const [rate, setRate] = useState('')
   const firstRate = currency !== 'KRW' && !book.rates.has(currency)
-  const rates = firstRate ? new Map(book.rates).set(currency,{rate:Number(rate),at:0}) : book.rates
+  const autoRate = firstRate && currency === 'USD'
+  const rates = firstRate && rate.trim() ? new Map(book.rates).set(currency,{rate:Number(rate),at:0}) : book.rates
   const watch = kind === 'watch'
   const existing = kind === 'existing'
   const units = numeric(qty)
   const priceMinor = parseAmount(price, currency)
   const feeMinor = existing ? 0 : parseAmount(fee, currency)
   const paid = priceMinor * units + feeMinor
-  const settlement = useSettlement(account, currency, rates, paid)
+  const settlement = useSettlement(account, currency, rates, paid, false, autoRate && !rate.trim())
   const basis = units > 0 ? paid / units : 0
   const stop = resolveLevel(plan, 'stop', basis, currency)
   const key = keyFor(code.trim(), name.trim(), currency)
@@ -607,18 +622,20 @@ function OpenForm({ mode, book, open, commit, close, addAccount }: {
     <button type="button" className="btn primary" onClick={addAccount}><Plus size={16} aria-hidden="true" /> 계좌 추가</button>
   </div>
 
-  const buildAction = (): Action => {
+  const buildAction = async (): Promise<Action> => {
     const stock = name.trim()
     if (!stock) throw new Error('종목명을 입력해 주세요.')
     if (!account) throw new Error('증권 계좌를 선택해 주세요.')
-    if (firstRate && !validRate(Number(rate))) throw new Error('기준 환율을 소수점 여섯 자리까지 입력해 주세요.')
     if (duplicate) throw new Error('같은 계좌에 진행 중인 투자 노트가 있어요. 기존 노트에서 기록을 추가해 주세요.')
+    const planData = buildPlan(plan, watch ? 0 : basis, currency, { idea: !existing, levels: kind === 'new', aroundBasis: kind === 'new' })
+    const resolvedRate = firstRate ? await resolveRate(currency, rate) : undefined
+    const resolvedRates = resolvedRate === undefined ? rates : new Map(book.rates).set(currency, { rate: resolvedRate, at: 0 })
     return {
       type: 'open', accountId, name: stock, code: code.trim(), mode: watch ? 'watch' : existing ? 'existing' : 'buy',
-      ...(currency !== account.currency ? {currency} : {}), ...(firstRate ? {rate:Number(rate)} : {}),
-      ...(kind === 'new' ? settlement.fields() : {}),
+      ...(currency !== account.currency ? {currency} : {}), ...(resolvedRate === undefined ? {} : {rate:resolvedRate}),
+      ...(kind === 'new' ? settlement.fields(resolvedRates) : {}),
       qty: watch ? 0 : units, price: watch ? 0 : priceMinor, fee: watch ? 0 : feeMinor,
-      plan: buildPlan(plan, watch ? 0 : basis, currency, { idea: !existing, levels: kind === 'new', aroundBasis: kind === 'new' }),
+      plan: planData,
     }
   }
 
@@ -636,14 +653,11 @@ function OpenForm({ mode, book, open, commit, close, addAccount }: {
       </label>)}
     </fieldset>
     <p className="invest-subtle">{description}</p>
-    <Field label="증권 계좌" hint={account ? `현재 예수금 ${settlement.current}` : undefined}>
-      <select required value={accountId} onChange={(event) => {
-        setAccountId(event.target.value)
-        chooseCurrency(accounts.find(a=>a.id===event.target.value)!.currency)
-      }}>
-        {accounts.map((item) => <option key={item.id} value={item.id}>{item.name} · {[...item.balances.keys()].join(' / ')}</option>)}
-      </select>
-    </Field>
+    <BrokerAccountPicker accounts={accounts} selected={account} balance={settlement.current} onSelect={next => {
+      if (next.id === accountId) return
+      setAccountId(next.id)
+      chooseCurrency(next.currency)
+    }} />
     <StockSearch select={stock => {
       if (currency !== stock.currency) chooseCurrency(stock.currency)
       setName(stock.name.slice(0, 60))
@@ -658,8 +672,8 @@ function OpenForm({ mode, book, open, commit, close, addAccount }: {
         {Object.entries(currencyNames).map(([code,title])=><option key={code} value={code}>{title} ({code}){account?.balances.has(code as Currency) ? ' · 계좌 통화' : ''}</option>)}
       </select>
     </Field>
-    {firstRate ? <Field label={`기준 환율 · 1 ${currency}당 원화`} hint="같은 통화의 모든 계좌와 종목에 적용돼요. 계좌 화면에서 수정할 수 있어요.">
-      <input type="number" inputMode="decimal" required min="0.000001" step="0.000001" placeholder="원화 환율 입력" value={rate} onChange={e=>setRate(e.target.value)} />
+    {firstRate ? <Field label={`기준 환율 · 1 ${currency}당 원화`} optional={autoRate} hint={autoRate ? '비워 두면 저장할 때 Frankfurter에서 최신 달러 기준 환율을 가져와요.' : '같은 통화의 모든 계좌와 종목에 적용돼요. 계좌 화면에서 수정할 수 있어요.'}>
+      <input type="number" inputMode="decimal" required={!autoRate} min="0.000001" step="0.000001" placeholder={autoRate ? '비워 두면 최신 기준 환율 적용' : '원화 환율 입력'} value={rate} onChange={e=>setRate(e.target.value)} />
     </Field> : account && kind === 'new' && currency!==settlement.payment && <p className="invest-subtle">{rateSummary(rates,currency,settlement.payment)} · 계좌에서 환율 수정</p>}
     {currencyChanged && <p className="invest-subtle" role="status">거래 통화가 바뀌어 이전 금액을 지웠어요. {currency} 기준으로 다시 입력해 주세요.</p>}
     {duplicate && <div className="invest-summary">
@@ -813,6 +827,62 @@ function DecisionForm({ mode, position, quote, commit, close, back }: {
   </SubmitForm>
 }
 
+type InvestmentEntry = Extract<JournalEntry, { type: 'open' | 'buy' | 'sell' | 'plan' | 'hold' }>
+
+function InvestmentEditForm({ position, entry, account, commit, back }: {
+  position: Position; entry: InvestmentEntry; account: Account; commit: Commit; back: () => void;
+}) {
+  const { currency } = position
+  const trade = ((entry.type === 'open' && entry.mode !== 'watch') || entry.type === 'buy' || entry.type === 'sell') ? entry : undefined
+  const existing = entry.type === 'open' && entry.mode === 'existing'
+  const payment = trade?.settlementCurrency ?? account.currency
+  const hasActualSettlement = trade?.settlement !== undefined && !trade.syntheticSettlement
+  const previous = position.events.slice(0, position.events.indexOf(entry))
+  const wasHeld = previous.some(event => event.type === 'buy' || (event.type === 'open' && event.mode !== 'watch'))
+  const originalPlan = 'plan' in entry ? entry.plan : undefined
+  const hasReason = 'reason' in entry
+  const [qty, setQty] = useState(trade ? String(trade.qty) : '')
+  const [price, setPrice] = useState(trade ? inputAmount(trade.price, currency) : '')
+  const [fee, setFee] = useState(trade ? inputAmount(trade.fee, currency) : '')
+  const [actual, setActual] = useState(hasActualSettlement ? inputAmount(trade.settlement!, payment) : '')
+  const [reason, setReason] = useState(hasReason ? entry.reason : '')
+  const [plan, setPlan] = useState(() => draftFromPlan(currency, originalPlan))
+  const basis = trade && !wasHeld && numeric(qty) > 0 ? parseAmount(price, currency) + parseAmount(fee, currency) / numeric(qty) : 0
+  const levels = entry.type === 'buy' || (entry.type === 'open' && entry.mode === 'buy') || (entry.type === 'plan' && wasHeld)
+
+  function buildAction(): Action {
+    return {
+      type: 'editInvestment', ref: entry.id, currency,
+      ...(trade && { trade: {
+        qty: numeric(qty), price: parseAmount(price, currency), fee: existing ? 0 : parseAmount(fee, currency),
+        ...(hasActualSettlement && { settlement: parseAmount(actual, payment), settlementCurrency: payment }),
+      }}),
+      ...(hasReason && { reason: reason.trim() }),
+      ...(originalPlan && { plan: buildPlan(plan, basis, currency, { idea: !existing, levels }) }),
+    }
+  }
+
+  return <SubmitForm commit={commit} action={buildAction} onBack={back} onSuccess={back} submit="수정 저장">
+    <div className="invest-summary">
+      <h3>{position.name}</h3>
+      <p className="invest-subtle">{account.name} · {dateTime(entry.at)}</p>
+      <p className="muted small-text">원래 기록 시점부터 예수금, 보유 수량과 손익을 다시 계산해요.</p>
+    </div>
+    {trade && <>
+      <div className="invest-fields">
+        <AmountField label={existing ? '평균단가' : '체결가'} currency={currency} value={price} onChange={setPrice} allowZero={existing} />
+        <QuantityField value={qty} onChange={setQty} />
+      </div>
+      {!existing && <AmountField label={entry.type === 'sell' ? '수수료·세금' : '수수료'} currency={currency} value={fee} onChange={setFee} allowZero optional />}
+      {hasActualSettlement && <AmountField label={entry.type === 'sell' ? '실제 입금액' : '실제 출금액'} currency={payment} value={actual} onChange={setActual} allowZero />}
+    </>}
+    {hasReason && <Field label={trade ? '매매 이유' : '판단 이유'}>
+      <textarea required value={reason} maxLength={500} onChange={event => setReason(event.target.value)} />
+    </Field>}
+    {originalPlan && <PlanFields draft={plan} onChange={setPlan} basis={basis} currency={currency} ideaRequired={!existing} levelsRequired={levels} />}
+  </SubmitForm>
+}
+
 export function InvestmentOverlay({ book, route, open, close, commit, addAccount, editQuotes }: {
   book: Book; route: InvestmentRoute; open: (route: InvestmentRoute) => void; close: () => void;
   commit: Commit; addAccount: () => void; editQuotes: () => void;
@@ -826,6 +896,16 @@ export function InvestmentOverlay({ book, route, open, close, commit, addAccount
   const position = book.positions.find(({ id }) => id === route.id)
   if (!position) return <Modal title="투자 노트" close={close}><p className="invest-subtle">투자 노트를 찾을 수 없어요.</p></Modal>
   const back = () => open({ mode: 'detail', id: position.id })
+  if (route.mode === 'edit') {
+    const account = book.accounts.find(item => item.id === position.accountId)
+    const entry = position.events.find(item => item.id === route.entryId)
+    return <Modal key={route.entryId} title="투자 기록 수정" close={back} wide>
+      {account && !account.archived && entry &&
+        (entry.type === 'open' || entry.type === 'buy' || entry.type === 'sell' || entry.type === 'plan' || entry.type === 'hold')
+        ? <InvestmentEditForm position={position} entry={entry} account={account} commit={commit} back={back} />
+        : <p className="invest-subtle">수정할 수 있는 투자 기록을 찾을 수 없어요.</p>}
+    </Modal>
+  }
   const quote = book.quotes.get(position.key)
   const title = {
     detail: '투자 노트 상세', buy: position.status === 'watch' ? '첫 매수 기록' : '추가 매수 기록',

@@ -6,6 +6,7 @@ export type Plan = { idea: string; stop: number; goal: number; review: string; s
 // Unset plan for imported holdings: stop=goal=0. No code means identify by name.
 export type Quote = { key: string; price: number; at: number; source: 'manual'|'demo'|'auto'|'delayed' }
 export type OpeningBalance = { currency: Currency; cash: number; rate?: number }
+export type TradeCorrection = { qty: number; price: number; fee: number; settlement?: number; settlementCurrency?: Currency }
 export type Action =
   | { type: 'account'; name: string; kind: 'cash'|'broker'; cash: number; accountNumber?: string; currency?: Currency; rate?: number; additional?: OpeningBalance[] }
   | ({ type: 'addCurrency'; accountId: string } & OpeningBalance)
@@ -13,6 +14,7 @@ export type Action =
   | { type: 'rate'; currency: Currency; rate: number }
   | { type: 'deposit'|'withdraw'|'adjust'|'transfer'|'reverse'; accountId: string; amount: number; reason: string; currency?: Currency; to?: string; toCurrency?: Currency; ref?: string; received?: number }
   | { type: 'editAmount'; ref: string; currency: Currency; amount: number; toCurrency?: Currency; received?: number }
+  | { type: 'editInvestment'; ref: string; currency: Currency; trade?: TradeCorrection; reason?: string; plan?: Plan }
   | { type: 'archive'; accountId: string }
   // Omitted currency follows account unit corrections. Settlement is the net
   // debit/credit in settlementCurrency minor units (defaulting to the primary balance).
@@ -29,11 +31,11 @@ export type Movement = { event: Entry; accountId: string; currency: Currency; be
 export type Position = {
   id: string; accountId: string; name: string; code: string; key: string; currency: Currency
   status: 'watch'|'open'|'closed'; qty: number; cost: number; avg: number; realized: number
-  plan: Plan; events: Entry[]; invested: number // sum of all buys incl fees and initial existing basis
+  plan: Plan; events: JournalEntry[]; invested: number // sum of all buys incl fees and initial existing basis
 }
 // Derived for display and analysis only. Backups always store original entries.
-export type JournalEntry = Entry & { saleCurrency?: Currency }
+export type JournalEntry = Entry & { saleCurrency?: Currency; investmentEditedAt?: number; syntheticSettlement?: boolean }
 export type Book = { accounts: Account[]; positions: Position[]; movements: Movement[]; quotes: Map<string, Quote>; rates: Map<Currency,{rate:number;at:number}>; journal: JournalEntry[] }
 export type Commit = (action: Action, at?: number) => Promise<void>
-export type InvestmentRoute = { mode: 'new'|'existing'|'watch' } | { mode: 'detail'|'buy'|'sell'|'plan'|'hold'; id: string; stageId?: string }
+export type InvestmentRoute = { mode: 'new'|'existing'|'watch' } | { mode: 'detail'|'buy'|'sell'|'plan'|'hold'; id: string; stageId?: string } | { mode: 'edit'; id: string; entryId: string }
 export type AccountRoute = { mode: 'account'|'addCurrency'|'exchange'|'editAmount'|'editAccount'|'rate'|'deposit'|'withdraw'|'transfer'|'adjust'|'reverse'|'archive'; id?: string; ref?: string; kind?: Account['kind']; currency?: Currency }

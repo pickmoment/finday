@@ -89,8 +89,15 @@ export function useFeed(book: Book, url: string, commit: Commit, paused: boolean
       if (result.quotes.length) await snapshot.commit({ type: 'quotes', quotes: result.quotes })
       if (!current()) return
       setVerified(result.verified)
-      const missing = codes.size - result.verified.size
-      setStatus((mycors?.failed ? '일부 요청 실패 · ' : '') + '시세 확인 ' + result.verified.size + '종목' + (missing ? ' · 확인 필요 ' + missing + '종목' : '') + ' · ' + new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))
+      const missing = codes.size - result.verified.size - result.older
+      setStatus([
+        mycors?.failed ? '일부 요청 실패' : '',
+        `시세 확인 ${result.verified.size}종목`,
+        result.quotes.length ? `새로 반영 ${result.quotes.length}종목` : '',
+        result.older ? `조회값이 더 이전이라 기존 시세 유지 ${result.older}종목` : '',
+        missing ? `확인 필요 ${missing}종목` : '',
+        new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }),
+      ].filter(Boolean).join(' · '))
     } catch (err) {
       if (!current()) return
       setVerified(new Map())

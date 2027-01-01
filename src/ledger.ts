@@ -175,6 +175,23 @@ function validateEntry(e: unknown): asserts e is Entry {
       if (e.toCurrency !== undefined) check(isCurrency(e.toCurrency), '입금 통화를 확인해 주세요.')
       if (e.received !== undefined) amount(e.received, '입금 금액', 1)
       break
+    case 'editInvestment':
+      shape('ref', 'currency', 'trade', 'reason', 'plan')
+      text(e.ref, '수정할 투자 기록')
+      check(isCurrency(e.currency), '수정할 통화를 확인해 주세요.')
+      check(e.trade !== undefined || e.reason !== undefined || e.plan !== undefined, '수정할 내용을 입력해 주세요.')
+      if (e.trade !== undefined) {
+        record(e.trade)
+        fields(e.trade, ['qty', 'price', 'fee', 'settlement', 'settlementCurrency'])
+        amount(e.trade.qty, '수량', 1)
+        amount(e.trade.price, '가격')
+        amount(e.trade.fee, '비용')
+        if (e.trade.settlement !== undefined) amount(e.trade.settlement, '계좌 결제 금액')
+        check(e.trade.settlementCurrency === undefined || isCurrency(e.trade.settlementCurrency), '결제 통화를 확인해 주세요.')
+      }
+      if (e.reason !== undefined) text(e.reason, '판단 이유')
+      if (e.plan !== undefined) validatePlan(e.plan)
+      break
     case 'archive':
       shape('accountId')
       text(e.accountId, '계좌')
@@ -396,6 +413,58 @@ function projectUnits(entries:Entry[]) {
     const received = target.convert(edit.received ?? edit.amount)
     journal[i] = {...event, amount: value, received: source.to === target.to && value === received ? undefined : received}
   }
+
+  function applyInvestmentEdit(edit: Extract<Entry, {type:'editInvestment'}>) {
+    const i = index.get(edit.ref)
+    check(i !== undefined, '수정할 투자 기록을 찾을 수 없어요.')
+    const event = journal[i]
+    check(event && (event.type === 'open' || event.type === 'buy' || event.type === 'sell' || event.type === 'plan' || event.type === 'hold'),
+      '수정할 수 없는 투자 기록이에요.')
+    check((event.investmentEditedAt ?? event.recordedAt) <= edit.recordedAt, '수정 시각을 확인해 주세요.')
+    const position = positions.get(event.type === 'open' ? event.id : event.positionId)
+    check(position && !archived.has(position.accountId), '보관된 계좌의 기록은 수정할 수 없어요.')
+    const primary = units(position.accountId)
+    const currency = position.currency ?? primary.from
+    const convert = (value: number) => relabelAmount(value, currency, position.currency ?? primary.to)
+    check(edit.currency === currency, '원본 기록과 거래 통화가 달라요.')
+    const revised = { ...event, investmentEditedAt: edit.recordedAt }
+    if (edit.reason !== undefined) {
+      check('reason' in revised, '판단 이유를 수정할 수 없는 기록이에요.')
+      revised.reason = edit.reason
+    }
+    if (edit.plan !== undefined) {
+      check(revised.type === 'open' || revised.type === 'plan' || (revised.type === 'buy' && revised.plan),
+        '투자 계획이 포함된 기록만 수정할 수 있어요.')
+      const { stop, goal, stages } = edit.plan
+      revised.plan = { ...edit.plan, stop: convert(stop), goal: convert(goal), stages: stages.map(s => ({ ...s, price: convert(s.price) })) }
+    }
+    if (edit.trade !== undefined) {
+      check(revised.type === 'buy' || revised.type === 'sell' || (revised.type === 'open' && revised.mode !== 'watch'),
+        '수량이나 가격을 수정할 수 없는 기록이에요.')
+      const { qty, price, fee, settlement, settlementCurrency } = edit.trade
+      const existing = revised.type === 'open' && revised.mode === 'existing'
+      check(existing ? fee === 0 : price > 0, '가격과 비용을 확인해 주세요.')
+      revised.qty = qty
+      revised.price = convert(price)
+      revised.fee = convert(fee)
+      const net = safe(revised.price * qty + (revised.type === 'sell' ? -revised.fee : revised.fee))
+      if (revised.settlement !== undefined && !revised.syntheticSettlement) {
+        check(settlementCurrency !== undefined, '원본 기록의 결제 통화를 입력해 주세요.')
+        const payment = units(position.accountId, settlementCurrency)
+        check(payment.to === (revised.settlementCurrency ?? primary.to), '원본 기록과 결제 통화가 달라요.')
+        amount(settlement, '계좌 결제 금액', net === 0 ? 0 : 1)
+        check(net !== 0 || settlement === 0, '결제 금액을 확인해 주세요.')
+        revised.settlement = payment.convert(settlement)
+      } else {
+        check(settlement === undefined && settlementCurrency === undefined, '다른 통화로 체결한 기록에만 실제 결제액을 입력해 주세요.')
+        if (revised.syntheticSettlement) {
+          revised.settlement = relabelAmount(net, currency, revised.settlementCurrency ?? primary.to)
+        }
+      }
+    }
+    journal[i] = revised
+  }
+
   for(const e of entries) {
     index.set(e.id, journal.length)
     if (e.type === 'archive') archived.add(e.accountId)
@@ -412,6 +481,11 @@ function projectUnits(entries:Entry[]) {
     }
     if(e.type==='editAmount') {
       applyEdit(e)
+      journal.push(e)
+      continue
+    }
+    if(e.type==='editInvestment') {
+      applyInvestmentEdit(e)
       journal.push(e)
       continue
     }
@@ -466,6 +540,7 @@ function projectUnits(entries:Entry[]) {
         ? projectPrice(e,units(position.accountId)) : e
       if(trades && (cross || (position.currency && payment.from!==payment.to))) {
         journal.push({...item,settlement:payment.convert(e.settlement??net),
+          ...(!cross ? {syntheticSettlement:true} : {}),
           ...(e.settlementCurrency ? {settlementCurrency:payment.to} : {})})
       } else if (e.settlementCurrency && payment.from!==payment.to) {
         journal.push({...item,settlementCurrency:payment.to})
@@ -553,13 +628,13 @@ export function replay(entries: unknown): Book {
     return account
   }
 
-  function move(account: Account, event: Entry, delta: number, reason: string, currency = account.currency) {
+  function move(account: Account, event: JournalEntry, delta: number, reason: string, currency = account.currency) {
     const before = account.balances.get(currency)
     check(before !== undefined, '계좌에 등록되지 않은 통화예요.')
     const after = safe(before + delta)
     check(after >= 0, `${account.name} 계좌의 ${currency} 잔액이 부족해요.`)
     account.balances.set(currency, after)
-    const editedAt = revisions.get(event.id)?.get(currency)
+    const editedAt = event.investmentEditedAt ?? revisions.get(event.id)?.get(currency)
     if (editedAt !== undefined) {
       const key = account.id + '/' + currency
       lastRevision.set(key, Math.max(editedAt, lastRevision.get(key) ?? 0))
@@ -605,7 +680,7 @@ export function replay(entries: unknown): Book {
         break
       }
       case 'rate': break
-      case 'editAmount': break // Already applied at the original transaction's date.
+      case 'editAmount': case 'editInvestment': break // Applied to the original entry during projection.
       case 'archive': {
         const account = accountFor(e.accountId, e)
         check([...account.balances.values()].every(n => n === 0), '모든 통화의 잔액이 0인 계좌만 보관할 수 있어요.')

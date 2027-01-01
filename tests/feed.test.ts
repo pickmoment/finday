@@ -70,3 +70,14 @@ test('가격 누락·역행·미래·모호한 시간·중복 행을 현재 시�
     assert.equal(result.quotes.length, 0)
   }
 })
+
+test('전일 시세도 표시용으로 저장하고, 더 최근에 저장된 값이 있는 종목은 구분한다', () => {
+  const yesterday = now - 86_400_000
+  const payload = { quotes: [{ ...row, at: yesterday, delayed: true }] }
+  const available = readFeed(payload, codes, new Map(), now)
+  assert.deepEqual(available.quotes, [{ ...saved, at: yesterday, source: 'delayed' }])
+  assert.equal(available.older, 0)
+  const older = readFeed(payload, codes, previous, now)
+  assert.deepEqual(older.quotes, [])
+  assert.equal(older.older, 1)
+})

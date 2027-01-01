@@ -48,13 +48,15 @@ export function readFeed(payload: unknown, codes: ReadonlySet<string>, previous:
   }
   const quotes: Quote[] = []
   const verified = new Map<string, number>()
+  let older = 0
   for (const [key, next] of candidates) {
     const last = previous.get(key)
-    if (last && (next.at < last.at || (next.at === last.at && next.price !== last.price))) continue
+    if (last && next.at < last.at) { older++; continue }
+    if (last && next.at === last.at && next.price !== last.price) continue
     verified.set(key, next.at)
     if (!last || next.at > last.at || ((last.source === 'auto' || last.source === 'delayed') && next.source !== last.source)) quotes.push(next)
   }
-  return { quotes, verified }
+  return { quotes, verified, older }
 }
 
 export async function requestFeed(input: string, signal: AbortSignal, fetcher: typeof fetch = fetch): Promise<unknown> {

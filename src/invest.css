@@ -518,6 +518,20 @@
   font-size: 0.75rem;
 }
 
+.invest-history-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+
+.invest-history-edited {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 550;
+}
+
 .invest-history-changes {
   display: grid;
   gap: 4px;
@@ -598,6 +612,81 @@
 .invest-form-section > h3,
 .invest-form > p {
   margin: 0;
+}
+
+.invest-account-heading,
+.invest-account-trigger,
+.invest-account-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.invest-account-heading .invest-inline-button {
+  min-height: 24px;
+}
+
+.invest-account-trigger,
+.invest-account-option {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  text-align: left;
+}
+
+.invest-account-trigger {
+  border: 1px solid var(--line);
+  background: white;
+}
+
+.invest-account-trigger > svg,
+.invest-account-option > svg {
+  flex-shrink: 0;
+}
+
+.invest-account-trigger[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+
+.invest-account-label {
+  display: grid;
+}
+
+.invest-account-label small {
+  font-size: 12px;
+}
+
+.invest-account-list {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.invest-account-list ul {
+  max-height: min(200px, 35dvh);
+  overflow-y: auto;
+  margin: 0;
+  padding: 3px;
+  list-style: none;
+}
+
+.invest-account-option[aria-pressed='true'],
+.invest-account-option:hover {
+  color: var(--green);
+  background: var(--soft);
+}
+
+.invest-account-empty {
+  padding: 7px 4px;
+  color: var(--muted);
+  font-weight: 400;
 }
 
 .invest-form-section > h3 {

@@ -1,5 +1,8 @@
 .acc-page, .acc-settings { min-width: 0; }
 .acc-subtitle { margin: 7px 0 0; color: var(--muted); font-size: 14px; }
+.acc-views { display: flex; gap: 4px; width: fit-content; margin-bottom: 18px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.acc-views a { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 13px; border-radius: 8px; color: var(--muted); font-size: 14px; font-weight: 650; text-decoration: none; }
+.acc-views a:hover, .acc-views a[aria-current=page] { background: var(--soft); color: var(--green); }
 .acc-layout { display: grid; grid-template-columns: minmax(230px, 0.42fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .acc-selector, .acc-details { padding: 0; min-width: 0; overflow: hidden; }
 .acc-panel-title, .acc-history-heading, .acc-title-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
