@@ -1,0 +1,32 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { syncAction, syncHeads } from '../src/ledgerSync.ts'
+import type { CloudRevision } from '../src/cloud.ts'
+import type { Entry } from '../src/types.ts'
+
+const account: Entry = { type: 'account', id: 'cash', name: '여행', kind: 'cash', cash: 43000, at: 100, recordedAt: 100 }
+const newer: Entry = { type: 'deposit', id: 'deposit', accountId: account.id, amount: 1000, reason: '예산 추가', at: 200, recordedAt: 200 }
+
+test('장부 동기화는 한쪽만 바뀌면 갱신하고 양쪽의 기록이 다르면 충돌을 표시한다', () => {
+  assert.equal(syncAction(2, 1, 'original', 'original', [account, newer], [account]), 'push')
+  assert.equal(syncAction(1, 1, 'remote', 'original', [account], [account, newer]), 'pull')
+  assert.equal(syncAction(2, 1, 'remote', 'original', [account], [account, newer]), 'conflict')
+  assert.equal(syncAction(2, 1, 'remote', 'original', [account, newer], [account, newer]), 'same')
+  assert.equal(syncAction(2, 1, 'original', 'original', [], [account]), 'push')
+})
+
+const revision = (version: string, parents: string[], modified: number): CloudRevision =>
+  ({ id: version, name: version, cloudId: 'trip', version, parents, modified })
+
+test('늦게 업로드된 다른 기기의 기록을 유지하고 두 버전을 명시적으로 선택한 뒤에만 갱신한다', () => {
+  const root = revision('root', [], 1)
+  const first = revision('first', ['root'], 2)
+  const latest = revision('latest', ['first'], 4)
+  const concurrent = revision('concurrent', ['root'], 3)
+  const files = [latest, concurrent, first, root]
+
+  assert.deepEqual(syncHeads(files), [latest, concurrent])
+  const resolved = revision('resolved', ['latest', 'concurrent'], 5)
+  assert.deepEqual(syncHeads([resolved, ...files]), [resolved])
+  assert.throws(() => syncHeads([latest, concurrent, root]), /누락/)
+})

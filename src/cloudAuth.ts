@@ -3,6 +3,7 @@ import type { CloudSession, Provider } from './cloud.ts'
 const driveScope = 'https://www.googleapis.com/auth/drive.file'
 const dropboxScope = 'files.metadata.read files.content.read files.content.write'
 const sessions = new Map<Provider, CloudSession>()
+const sessionEvents = new EventTarget()
 
 export function currentSession(provider: Provider) {
   const value = sessions.get(provider)
@@ -10,7 +11,15 @@ export function currentSession(provider: Provider) {
   sessions.delete(provider)
 }
 
-export function disconnect(provider: Provider) { sessions.delete(provider) }
+export function disconnect(provider: Provider) {
+  sessions.delete(provider)
+  sessionEvents.dispatchEvent(new Event('change'))
+}
+
+export function subscribeCloudSessions(callback: () => void) {
+  sessionEvents.addEventListener('change', callback)
+  return () => sessionEvents.removeEventListener('change', callback)
+}
 
 export function validClientId(provider: Provider, value: string) {
   return provider === 'google' ? /^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(value)
@@ -134,5 +143,6 @@ export async function connect(provider: Provider, id: string, signal: AbortSigna
   if (!result.access_token || !Number.isFinite(ttl) || ttl <= 30) throw Error('로그인을 완료하지 못했어요. 다시 연결해 주세요.')
   const session = { provider, token: result.access_token, expires: Date.now() + (ttl - 30) * 1000 }
   sessions.set(provider, session)
+  sessionEvents.dispatchEvent(new Event('change'))
   return session
 }

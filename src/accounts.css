@@ -133,6 +133,11 @@
 .cloud-panel details > * + * { margin-top: 8px; }
 .cloud-panel code { display: block; background: #fff; padding: 8px; border-radius: 6px; user-select: all; }
 .cloud-panel a { color: var(--green); }
+.ledger-sync, .ledger-conflict { display: grid; gap: 8px; }
+.ledger-sync { padding-block: 10px; border-block: 1px solid var(--line); }
+.ledger-sync h5 { margin: 0; font-size: 14px; }
+.ledger-sync > .btn, .ledger-conflict > .btn { justify-self: start; }
+.ledger-conflict { padding: 10px; background: #fff4df; border-radius: 8px; }
 .acc-install summary { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; }
 .acc-install summary::-webkit-details-marker { display: none; }
 .acc-install summary svg:last-child { margin-left: auto; transition: transform .2s; }

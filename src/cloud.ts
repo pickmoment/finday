@@ -1,29 +1,41 @@
 export type Provider = 'dropbox' | 'google'
 export type CloudFile = { id: string; name: string; modified: number }
+export type CloudRevision = CloudFile & { cloudId: string; version: string; parents: string[] }
 export type CloudSession = { provider: Provider; token: string; expires: number }
 export const providerNames = { dropbox: 'Dropbox', google: 'Google Drive' }
 
 const drive = 'https://www.googleapis.com/drive/v3/files'
 const dropbox = 'https://api.dropboxapi.com/2/files/'
 const content = 'https://content.dropboxapi.com/2/files/'
-const prefix = (demo: boolean) => 'finday-' + (demo ? 'demo-' : 'personal-')
+const backupPrefix = (slot: boolean | string) => 'finday-' + (typeof slot === 'string' ? slot : slot ? 'demo' : 'personal') + '-'
+const syncPrefix = 'finday-sync-'
+const snapshotName = /^finday-sync-([a-f0-9]{32})-([a-f0-9]{32})((?:-[a-f0-9]{32}){0,2})\.json$/
+
+export function cloudId() { return crypto.randomUUID().replaceAll('-', '') }
 
 export class SessionExpired extends Error {
   constructor() { super('연결이 만료됐어요. 다시 연결해 주세요.') }
 }
 
-function fileInfo(value: unknown, demo: boolean): CloudFile | null {
+function fileInfo(value: unknown): CloudFile | null {
   if (!value || typeof value !== 'object') return null
   const row = value as Record<string, unknown>
   const { id, name } = row
   const modified = Date.parse(String(row.modifiedTime ?? row.server_modified))
   if (typeof id !== 'string' || !id || typeof name !== 'string' || !Number.isFinite(modified)) return null
-  if (!name.startsWith(prefix(demo)) || !/^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z\.json$/.test(name.slice(prefix(demo).length))) return null
   return { id, name, modified }
 }
 
-export function cloudStorage(session: CloudSession, demo: boolean, signal: AbortSignal, fetcher: typeof fetch = fetch) {
+function snapshotInfo(file: CloudFile): CloudRevision | null {
+  const match = snapshotName.exec(file.name)
+  return match ? { ...file, cloudId: match[1], version: match[2], parents: match[3].split('-').slice(1) } : null
+}
+
+export function cloudStorage(session: CloudSession, slot: boolean | string, signal: AbortSignal, fetcher: typeof fetch = fetch) {
   const google = session.provider === 'google'
+  const prefix = backupPrefix(slot)
+  const isBackup = (name: string) => name.startsWith(prefix) &&
+    /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z\.json$/.test(name.slice(prefix.length))
   async function request(url: string, init: RequestInit = {}) {
     if (Date.now() >= session.expires) throw new SessionExpired()
     const response = await fetcher(url, {
@@ -37,7 +49,7 @@ export function cloudStorage(session: CloudSession, demo: boolean, signal: Abort
     return response
   }
 
-  async function list() {
+  async function listFiles(search: string, matches: (name: string) => boolean) {
     const files: CloudFile[] = []
     const cursors = new Set<string>()
     let cursor = ''
@@ -45,7 +57,7 @@ export function cloudStorage(session: CloudSession, demo: boolean, signal: Abort
       let response: Response
       if (google) {
         const query = new URLSearchParams({
-          q: "trashed = false and name contains '" + prefix(demo) + "' and mimeType = 'application/json'",
+          q: "trashed = false and name contains '" + search + "' and mimeType = 'application/json'",
           spaces: 'drive', fields: 'nextPageToken,files(id,name,modifiedTime)', orderBy: 'modifiedTime desc', pageSize: '100',
         })
         if (cursor) query.set('pageToken', cursor)
@@ -61,8 +73,8 @@ export function cloudStorage(session: CloudSession, demo: boolean, signal: Abort
       if (!Array.isArray(rows)) throw Error('백업 목록을 읽을 수 없어요.')
       for (const row of rows) {
         if (!google && row?.['.tag'] !== 'file') continue
-        const file = fileInfo(row, demo)
-        if (file) files.push(file)
+        const file = fileInfo(row)
+        if (file && matches(file.name)) files.push(file)
       }
       cursor = google ? page.nextPageToken ?? '' : page.has_more ? page.cursor : ''
       if (typeof cursor !== 'string' || cursors.has(cursor)) throw Error('다음 백업 목록을 읽을 수 없어요.')
@@ -71,8 +83,7 @@ export function cloudStorage(session: CloudSession, demo: boolean, signal: Abort
     return files.sort((a, b) => b.modified - a.modified)
   }
 
-  async function upload(json: string, now: Date) {
-    const name = prefix(demo) + now.toISOString().replace(/[:.]/g, '-') + '.json'
+  async function uploadFile(name: string, json: string) {
     let response: Response
     if (google) {
       const boundary = 'finday_' + crypto.randomUUID()
@@ -91,7 +102,7 @@ export function cloudStorage(session: CloudSession, demo: boolean, signal: Abort
         },
       })
     }
-    const saved = fileInfo(await response.json(), demo)
+    const saved = fileInfo(await response.json())
     if (!saved || saved.name !== name) throw Error('백업 결과를 확인하지 못했어요. 목록을 새로고침해 주세요.')
     return saved
   }
@@ -104,5 +115,21 @@ export function cloudStorage(session: CloudSession, demo: boolean, signal: Abort
         })
     return response.text()
   }
-  return { list, upload, download }
+
+  async function listSync(id?: string) {
+    const search = id ? syncPrefix + id + '-' : syncPrefix
+    const files = await listFiles(search, name => name.startsWith(search) && snapshotName.test(name))
+    return files.flatMap(file => snapshotInfo(file) ?? [])
+  }
+
+  async function uploadSync(id: string, version: string, parents: string[], json: string) {
+    const name = [syncPrefix + id, version, ...parents].join('-') + '.json'
+    if (!snapshotName.test(name)) throw Error('동기화 파일 이름을 확인하지 못했어요.')
+    return snapshotInfo(await uploadFile(name, json))!
+  }
+  return {
+    list: () => listFiles(prefix, isBackup),
+    upload: (json: string, now: Date) => uploadFile(prefix + now.toISOString().replace(/[:.]/g, '-') + '.json', json),
+    download, listSync, uploadSync,
+  }
 }

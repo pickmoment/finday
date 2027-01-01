@@ -162,4 +162,32 @@ for (const provider of ['google', 'dropbox'] as const) {
     await assert.rejects(withStatus(200).list(),/목록/)
     await assert.rejects(withStatus(200).upload(demo,now),/백업 결과/)
   })
+
+  test(provider + '는 장부별 동기화 파일을 분리하고 버전 관계를 보존한다', async () => {
+    const id = 'a'.repeat(32)
+    const parent = 'b'.repeat(32)
+    const version = 'c'.repeat(32)
+    const filename = `finday-sync-${id}-${version}-${parent}.json`
+    const storage = cloudStorage(session(provider), 'book-trip', signal, async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname.includes('/upload')) {
+        const headers = new Headers(init?.headers)
+        if (google) {
+          const boundary = headers.get('Content-Type')!.split('boundary=')[1]
+          const sections = String(init?.body).split('--' + boundary)
+          assert.equal(JSON.parse(sections[1].split('\r\n\r\n')[1]).name, filename)
+        } else {
+          assert.equal(JSON.parse(headers.get('Dropbox-API-Arg')!).path, '/' + filename)
+        }
+        return Response.json(row('sync', filename))
+      }
+      const backup = name.replace('demo', 'book-trip')
+      const rows = [row('sync', filename), row('other', filename.replace(id, 'd'.repeat(32))), row('backup', backup)]
+      return Response.json(google ? { files: rows } : { entries: rows, has_more: false })
+    })
+    const uploaded = await storage.uploadSync(id, version, [parent], demo)
+    assert.deepEqual(uploaded.parents, [parent])
+    assert.deepEqual(await storage.listSync(id), [uploaded])
+    assert.deepEqual((await storage.list()).map(file => file.id), ['backup'])
+  })
 }
