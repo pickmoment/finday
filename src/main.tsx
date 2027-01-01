@@ -14,7 +14,7 @@ import { Settings } from './Settings'
 import { Today } from './Today'
 import { Quotes } from './Quotes'
 import { FeedSettings,useFeed } from './Feed.tsx'
-import { CalculatorButton, CalculatorPanel, CalculatorProvider } from './Calculator'
+import { CalculatorProvider, CalculatorWidget } from './Calculator'
 
 type Overlay = 'books'|'settings'|'quotes'|{account:AccountRoute}|{invest:InvestmentRoute}|null
 type Portfolio = {revision:number;data:Entry[];book:Book}
@@ -137,12 +137,11 @@ function Workspace({slot,switchTo}:{slot:StorageSlot;switchTo:(slot:StorageSlot)
       </nav>
       <div className="top-tools">
         <button className="book-switch" onClick={()=>show('books')}>{demo?'예시 장부':'내 장부'}<ChevronDown size={15}/></button>
-        <CalculatorButton/>
         <button className="icon-btn" onClick={toggle} aria-label={privacy?'금액 보기':'금액 가리기'}>{privacy?<EyeOff size={20}/>:<Eye size={20}/>}</button>
         <button aria-label="설정" className="icon-btn" onClick={()=>show('settings')}><Settings2 size={21}/></button>
       </div>
     </div></header>
-    {!modal && <CalculatorPanel/>}
+    {!modal && <CalculatorWidget/>}
     <main className="wrap app-main">
       {!online && <div className="system-msg">오프라인입니다. 기록은 이 기기에 저장되며 자동 시세는 마지막 조회값입니다.</div>}
       {failure && <div className="system-msg">{failure}</div>}

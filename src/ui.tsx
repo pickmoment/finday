@@ -3,7 +3,7 @@ import { X } from 'lucide-react'
 import type { Currency } from './types'
 import { scale } from './money'
 import { quantityDigits } from './quantity'
-import { CalculatorButton, CalculatorPanel } from './Calculator'
+import { CalculatorWidget } from './Calculator'
 
 let privacy = false
 export function setPrivacy(value: boolean) { privacy = value }
@@ -33,8 +33,8 @@ export function Modal({title,close,children,wide=false}:{title:string;close:()=>
   },[])
   useEffect(()=>{ ref.current?.scrollTo(0,0) },[title])
   return <dialog className={wide?'modal wide':'modal'} ref={ref} aria-labelledby={id} onCancel={e=>{e.preventDefault(); close()}}>
-    <div className="modal-top"><h2 id={id}>{title}</h2><div className="modal-top-actions"><CalculatorButton /><button className="icon-btn" aria-label="닫기" type="button" onClick={close}><X size={21}/></button></div></div>
-    <CalculatorPanel />
+    <div className="modal-top"><h2 id={id}>{title}</h2><button className="icon-btn" aria-label="닫기" type="button" onClick={close}><X size={21}/></button></div>
+    <CalculatorWidget />
     <div className="modal-body">{children}</div>
   </dialog>
 }
