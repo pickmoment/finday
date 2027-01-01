@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 
-export function CopyResult({ value }: { value: string }) {
+export function CopyResult({ value, restoreFocus }: { value: string; restoreFocus?: () => void }) {
   const [feedback, setFeedback] = useState<{ value: string; copied: boolean }>()
   const current = feedback?.value === value ? feedback : undefined
 
@@ -15,7 +15,10 @@ export function CopyResult({ value }: { value: string }) {
   }
 
   return <div className="calculator-copy">
-    <button type="button" className="btn small" aria-label="결과 복사" disabled={!value} onClick={copy}>
+    <button type="button" className="btn small" aria-label="결과 복사" disabled={!value} onClick={event => {
+      void copy()
+      if (event.detail) restoreFocus?.()
+    }}>
       {current?.copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
       {current?.copied ? '복사됨' : '복사'}
     </button>

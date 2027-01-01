@@ -1,6 +1,7 @@
 import type { Account, Book, Currency, Entry, JournalEntry, Movement, OpeningBalance, Plan, Position, Quote } from './types.ts'
 import { accountCash, convertMoney, isCurrency, relabelAmount, scale, toKrw, validRate } from './money.ts'
 import { addQuantity, quantityDigits, quantityScale, quantityUnits, shareAmount } from './quantity.ts'
+import { isStockCode } from './stockCode.ts'
 
 export function keyFor(code: string, name: string, currency:Currency='KRW'): string {
   const key = code || `name:${name.trim().normalize('NFC').toUpperCase()}`
@@ -207,6 +208,13 @@ function validateEntry(e: unknown): asserts e is Entry {
       shape('positionId')
       text(e.positionId, '삭제할 투자 노트')
       break
+    case 'moveInvestment':
+      shape('positionId', 'fromAccountId', 'accountId')
+      text(e.positionId, '계좌를 변경할 투자 노트')
+      text(e.fromAccountId, '기존 증권 계좌')
+      text(e.accountId, '새 증권 계좌')
+      check(e.fromAccountId !== e.accountId, '다른 증권 계좌를 선택해 주세요.')
+      break
     case 'archive':
       shape('accountId')
       text(e.accountId, '계좌')
@@ -346,9 +354,26 @@ function trade(position: Position, e: Extract<JournalEntry, { type: 'buy' | 'sel
 function projectUnits(entries:Entry[]) {
   const final=new Map<string,Currency>()
   const nativePrices=new Set<string>()
+  const accountsAtMove = new Map<string, Currency>()
+  const brokerIds = new Set<string>()
+  const moves = new Map<string, { accountId: string; from: Currency; to: Currency }[]>()
   for(const e of entries) {
-    if(e.type==='editAccount' && e.unitChange) final.set(e.accountId,e.unitChange.to)
+    if (e.type === 'account') {
+      accountsAtMove.set(e.id, e.currency ?? 'KRW')
+      if (e.kind === 'broker') brokerIds.add(e.id)
+    }
+    if(e.type==='editAccount' && e.unitChange) {
+      final.set(e.accountId,e.unitChange.to)
+      accountsAtMove.set(e.accountId, e.unitChange.to)
+    }
     if(e.type==='quotes') for(const q of e.quotes) nativePrices.add(q.key)
+    if (e.type === 'moveInvestment') {
+      const from = accountsAtMove.get(e.fromAccountId), to = accountsAtMove.get(e.accountId)
+      check(from && to && brokerIds.has(e.accountId), '변경할 증권 계좌를 찾을 수 없어요.')
+      const history = moves.get(e.positionId) ?? []
+      history.push({ accountId: e.accountId, from, to })
+      moves.set(e.positionId, history)
+    }
   }
   const current=new Map<string,Currency>()
   const extra=new Map<string,Set<Currency>>()
@@ -360,6 +385,7 @@ function projectUnits(entries:Entry[]) {
   const archived = new Set<string>()
   const reversed = new Set<string>()
   const deletedInvestments = new Set<string>()
+  const appliedMoves = new Map<string, number>()
   const revisions = new Map<string, Map<Currency,number>>()
   function register(c:Currency,rate:number|undefined,at:number) {
     if(c!=='KRW' && !rates.has(c)) {
@@ -383,11 +409,33 @@ function projectUnits(entries:Entry[]) {
     const to=from===primary ? final.get(id)??from : from
     return {from,to,convert:(value:number)=>relabelAmount(value,from,to)}
   }
-  function track(p:Extract<Entry,{type:'open'}>) {
-    const {from,to}=units(p.accountId)
-    const source=keyFor(p.code,p.name,p.currency??from)
+  type Opening = Extract<Entry, {type:'open'}>
+  function tradeUnits(position: Opening) {
+    const primary = units(position.accountId)
+    const from = position.currency ?? primary.from
+    const to = position.currency ?? moves.get(position.id)?.[0].from ?? primary.to
+    return { from, to, convert: (value: number) => relabelAmount(value, from, to) }
+  }
+  function paymentUnits(position: Opening, currency?: Currency) {
+    const primary = units(position.accountId)
+    const payment = units(position.accountId, currency)
+    const remaining = moves.get(position.id)?.slice(appliedMoves.get(position.id) ?? 0)
+    if (!remaining?.length) return payment
+    // Primary cash follows its account unit up to each correction. Additional balances keep their currency.
+    let to = payment.from
+    let primaryBalance = to === primary.from
+    for (const move of remaining) {
+      if (primaryBalance) to = move.from
+      primaryBalance = to === move.to
+    }
+    if (primaryBalance) to = final.get(remaining.at(-1)!.accountId) ?? to
+    return { from: payment.from, to, convert: (value: number) => relabelAmount(value, payment.from, to) }
+  }
+  function track(p:Opening) {
+    const {from,to}=tradeUnits(p)
+    const source=keyFor(p.code,p.name,from)
     if(!owners.has(source)) owners.set(source,new Map())
-    owners.get(source)!.set(p.id,keyFor(p.code,p.name,p.currency??to))
+    owners.get(source)!.set(p.id,keyFor(p.code,p.name,to))
   }
   // Revisions are appended to the log. Replace only the projected copy so
   // replay checks every subsequent balance and keeps original dates and IDs.
@@ -443,9 +491,7 @@ function projectUnits(entries:Entry[]) {
     const position = positions.get(event.type === 'open' ? event.id : event.positionId)
     check(position && !archived.has(position.accountId), '보관된 계좌의 기록은 수정할 수 없어요.')
     check(!deletedInvestments.has(position.id), '삭제된 투자 노트는 수정할 수 없어요.')
-    const primary = units(position.accountId)
-    const currency = position.currency ?? primary.from
-    const convert = (value: number) => relabelAmount(value, currency, position.currency ?? primary.to)
+    const { from: currency, to: projectedCurrency, convert } = tradeUnits(position)
     check(edit.currency === currency, '원본 기록과 거래 통화가 달라요.')
     const revised = { ...event, investmentEditedAt: edit.recordedAt }
     if (edit.reason !== undefined) {
@@ -469,19 +515,19 @@ function projectUnits(entries:Entry[]) {
       revised.fee = convert(fee)
       const gross = tradeGross({ price, qty })
       delete revised.gross
-      if (!Number.isInteger(qty) && scale(currency) !== scale(position.currency ?? primary.to)) revised.gross = convert(gross)
+      if (!Number.isInteger(qty) && scale(currency) !== scale(projectedCurrency)) revised.gross = convert(gross)
       const net = safe(gross + (revised.type === 'sell' ? -fee : fee))
       if (revised.settlement !== undefined && !revised.syntheticSettlement) {
         check(settlementCurrency !== undefined, '원본 기록의 결제 통화를 입력해 주세요.')
-        const payment = units(position.accountId, settlementCurrency)
-        check(payment.to === (revised.settlementCurrency ?? primary.to), '원본 기록과 결제 통화가 달라요.')
+        const payment = paymentUnits(position, settlementCurrency)
+        check(payment.to === (revised.settlementCurrency ?? units(position.accountId).to), '원본 기록과 결제 통화가 달라요.')
         amount(settlement, '계좌 결제 금액', net === 0 ? 0 : 1)
         check(net !== 0 || settlement === 0, '결제 금액을 확인해 주세요.')
         revised.settlement = payment.convert(settlement)
       } else {
         check(settlement === undefined && settlementCurrency === undefined, '다른 통화로 체결한 기록에만 실제 결제액을 입력해 주세요.')
         if (revised.syntheticSettlement) {
-          revised.settlement = relabelAmount(net, currency, revised.settlementCurrency ?? primary.to)
+          revised.settlement = relabelAmount(net, currency, revised.settlementCurrency ?? units(position.accountId).to)
         }
       }
     }
@@ -520,6 +566,19 @@ function projectUnits(entries:Entry[]) {
       journal.push(e)
       continue
     }
+    if (e.type === 'moveInvestment') {
+      const position = positions.get(e.positionId)
+      check(position && !deletedInvestments.has(position.id), '계좌를 변경할 투자 노트를 찾을 수 없어요.')
+      check(position.accountId === e.fromAccountId, '투자 노트의 기존 계좌를 확인해 주세요.')
+      check(!archived.has(e.fromAccountId) && !archived.has(e.accountId), '보관된 계좌의 투자 노트는 옮길 수 없어요.')
+      check(e.at >= position.at && e.recordedAt >= position.recordedAt, '계좌 변경 시각을 확인해 주세요.')
+      const moved = { ...position, accountId: e.accountId, currency: tradeUnits(position).from }
+      appliedMoves.set(position.id, (appliedMoves.get(position.id) ?? 0) + 1)
+      positions.set(position.id, moved)
+      track(moved)
+      journal.push(e)
+      continue
+    }
     if(e.type==='addCurrency') {
       addBalance(e.accountId,e,e.recordedAt)
       journal.push(e)
@@ -547,7 +606,7 @@ function projectUnits(entries:Entry[]) {
       const {from}=units(e.accountId)
       const currency=e.currency??from
       register(currency,e.rate,e.recordedAt)
-      check(!e.code || (currency==='KRW'?/^[0-9A-Z]{6}$/:/^[A-Z0-9][A-Z0-9.-]{0,14}$/).test(e.code),
+      check(!e.code || isStockCode(e.code, currency),
         currency==='KRW'?'종목 코드는 영문 대문자와 숫자 6자리로 입력해 주세요.':'해외 종목 코드를 확인해 주세요.')
       positions.set(e.id,e)
       track(e)
@@ -556,11 +615,11 @@ function projectUnits(entries:Entry[]) {
     if ('positionId' in e) check(!deletedInvestments.has(e.positionId), '삭제된 투자 노트에 기록할 수 없어요.')
     if(e.type==='open' || e.type==='buy' || e.type==='sell') {
       check(position,'진행 중인 투자 노트를 찾을 수 없어요.')
-      const {from}=units(position.accountId)
-      const payment=units(position.accountId,e.settlementCurrency)
+      const trade = tradeUnits(position)
+      const payment=paymentUnits(position,e.settlementCurrency)
       const trades=e.type!=='open' || e.mode==='buy'
       check(trades || e.settlementCurrency===undefined,'매매할 때만 결제 통화를 지정해 주세요.')
-      const cross=(position.currency??from)!==payment.from
+      const cross=trade.from!==payment.from
       const net=safe(tradeGross(e)+(e.type==='sell'?-e.fee:e.fee))
       if(trades && cross) {
         amount(e.settlement,'계좌 결제 금액',net===0?0:1)
@@ -568,14 +627,18 @@ function projectUnits(entries:Entry[]) {
       } else check(e.settlement===undefined,'다른 통화로 매매할 때만 결제 금액을 입력해 주세요.')
       // Project price and payment independently. A fixed trade currency can
       // match the payment at execution but differ after a primary correction.
-      const item = !position.currency && final.has(position.accountId)
-        ? projectPrice(e,units(position.accountId)) : e
-      if(trades && (cross || (position.currency && payment.from!==payment.to))) {
+      const destination = moves.get(position.id)?.at(-1)?.accountId
+      const normalized = !position.currency && (final.has(position.accountId) || destination)
+        ? projectPrice(e,trade) : e
+      const item = normalized.type === 'open' && destination
+        ? { ...normalized, accountId: destination, currency: trade.to } : normalized
+      const settlementCurrency = destination && trades ? payment.to : e.settlementCurrency && payment.to
+      if(trades && (cross || trade.to!==payment.to)) {
         journal.push({...item,settlement:payment.convert(e.settlement??net),
           ...(!cross ? {syntheticSettlement:true} : {}),
-          ...(e.settlementCurrency ? {settlementCurrency:payment.to} : {})})
-      } else if (e.settlementCurrency && payment.from!==payment.to) {
-        journal.push({...item,settlementCurrency:payment.to})
+          ...(settlementCurrency ? { settlementCurrency } : {})})
+      } else if (settlementCurrency && settlementCurrency !== e.settlementCurrency) {
+        journal.push({...item,settlementCurrency})
       } else journal.push(item)
       continue
     } else if(position?.currency) {journal.push(e);continue}
@@ -594,7 +657,7 @@ function projectUnits(entries:Entry[]) {
       journal.push(source.from===source.to ? e : {...e,amount:source.convert(e.amount),...(e.currency?{currency:source.to}:{})})
       continue
     }
-    if(!final.size) {journal.push(e);continue}
+    if(!final.size && !moves.size) {journal.push(e);continue}
     if(e.type==='quotes') {
       const quotes=new Map<string,Quote>()
       for(const q of e.quotes) {
@@ -605,15 +668,14 @@ function projectUnits(entries:Entry[]) {
           // A provider quote belongs to its original currency. A corrected
           // manual price must never overwrite another account's native feed.
           if(q.source==='auto' || q.source==='delayed' || (nativePrices.has(key) && owners.get(key)?.size)) continue
-          quotes.set(key,{...q,key,price:units(positions.get(id)!.accountId).convert(q.price)})
+          quotes.set(key,{...q,key,price:tradeUnits(positions.get(id)!).convert(q.price)})
         }
       }
       journal.push({...e,quotes:[...quotes.values()]})
       continue
     }
-    const accountId='positionId' in e ? positions.get(e.positionId)?.accountId : 'accountId' in e ? e.accountId : undefined
-    if(!accountId || !final.has(accountId)) {journal.push(e);continue}
-    journal.push(projectPrice(e,units(accountId)))
+    if(!position || (!final.has(position.accountId) && !moves.has(position.id))) {journal.push(e);continue}
+    journal.push(projectPrice(e,tradeUnits(position)))
   }
   function projectPrice<T extends Entry>(e:T,{convert,from,to}:ReturnType<typeof units>): T & {saleCurrency?: Currency; gross?: number} {
     const item: T & {saleCurrency?: Currency; gross?: number} = {...e}
@@ -632,14 +694,73 @@ function projectUnits(entries:Entry[]) {
     }
     return item
   }
-  return {rates,journal,revisions,deletedInvestments}
+  return {rates,journal,revisions,deletedInvestments,movedInvestments: new Set(moves.keys())}
+}
+
+// Insert the corrected trades into the destination's timeline without reordering unrelated records.
+function placeMovedInvestments(journal: JournalEntry[], moved: Set<string>): JournalEntry[] {
+  if (!moved.size) return journal
+  type Anchor = { at: number; order: number; index: number }
+  type Bundle = { at: number; order: number; entries: JournalEntry[] }
+  const anchors = new Map<string, Anchor[]>()
+  const pending = new Map<string, { accountId: string; bundles: Bundle[] }>()
+  const accountByNote = new Map(journal.flatMap(event => event.type === 'open' ? [[event.id, event.accountId] as const] : []))
+  const retained: JournalEntry[] = []
+  for (const [order, event] of journal.entries()) {
+    const existing = 'positionId' in event ? pending.get(event.positionId) : undefined
+    if (event.type === 'open' && moved.has(event.id)) {
+      pending.set(event.id, { accountId: event.accountId, bundles: [{ at: event.at, order, entries: [event] }] })
+      continue
+    }
+    if (existing && (event.type === 'buy' || event.type === 'sell' || event.type === 'hold' || event.type === 'plan')) {
+      if (event.type === 'hold' || event.type === 'plan') existing.bundles.at(-1)!.entries.push(event)
+      else existing.bundles.push({ at: event.at, order, entries: [event] })
+      continue
+    }
+    const index = retained.length
+    retained.push(event)
+    const accountIds = event.type === 'account' ? [event.id]
+      : event.type === 'transfer' ? [event.accountId, event.to!]
+      : event.type === 'buy' || event.type === 'sell' ? [accountByNote.get(event.positionId)]
+      : 'accountId' in event && ('amount' in event || event.type === 'addCurrency' || event.type === 'archive' || event.type === 'open') ? [event.accountId]
+      : []
+    for (const id of accountIds) {
+      if (!id) continue
+      const timeline = anchors.get(id) ?? []
+      timeline.push({ at: event.at, order, index })
+      anchors.set(id, timeline)
+    }
+  }
+  const insertions = new Map<number, Bundle[]>()
+  for (const { accountId, bundles } of pending.values()) {
+    const [opening, ...timeline] = anchors.get(accountId) ?? []
+    check(opening, '변경할 증권 계좌를 찾을 수 없어요.')
+    for (const bundle of bundles) {
+      check(bundle.at >= opening.at, '새 계좌의 기록 시작일이 투자 노트보다 늦어요.')
+      const next = timeline.find(anchor => anchor.at > bundle.at || (anchor.at === bundle.at && anchor.order > bundle.order))
+      const index = next?.index ?? (timeline.at(-1) ?? opening).index + 1
+      const group = insertions.get(index) ?? []
+      group.push(bundle)
+      insertions.set(index, group)
+    }
+  }
+  const ordered: JournalEntry[] = []
+  for (let index = 0; index <= retained.length; index++) {
+    const group = insertions.get(index) ?? []
+    group.sort((a, b) => a.at - b.at || a.order - b.order)
+    for (const bundle of group) ordered.push(...bundle.entries)
+    if (index < retained.length) ordered.push(retained[index])
+  }
+  return ordered
 }
 
 /** Rebuild balances and holdings from the append-only log. Inputs are never mutated. */
 export function replay(entries: unknown): Book {
   check(Array.isArray(entries), '거래 기록은 목록 형식이어야 해요.')
   for(const e of entries) validateEntry(e)
-  const {rates,journal,revisions,deletedInvestments}=projectUnits(entries)
+  const { rates, journal: projected, revisions, deletedInvestments, movedInvestments } = projectUnits(entries)
+  const journal = placeMovedInvestments(projected, movedInvestments)
+  const movedKeys = new Set(projected.flatMap(e => e.type === 'open' && movedInvestments.has(e.id) && e.currency ? [keyFor(e.code, e.name, e.currency)] : []))
   const accounts = new Map<string, Account>()
   const positions = new Map<string, Position>()
   const movements: Movement[] = []
@@ -719,7 +840,7 @@ export function replay(entries: unknown): Book {
         break
       }
       case 'rate': break
-      case 'editAmount': case 'editInvestment': break // Applied to the original entry during projection.
+      case 'editAmount': case 'editInvestment': case 'moveInvestment': break // Applied during projection.
       case 'archive': {
         const account = accountFor(e.accountId, e)
         check([...account.balances.values()].every(n => n === 0), '모든 통화의 잔액이 0인 계좌만 보관할 수 있어요.')
@@ -803,7 +924,7 @@ export function replay(entries: unknown): Book {
       }
       case 'quotes':
         for (const q of e.quotes) {
-          check(instruments.has(q.key), '시세와 연결된 종목을 찾을 수 없어요.')
+          check(instruments.has(q.key) || movedKeys.has(q.key), '시세와 연결된 종목을 찾을 수 없어요.')
           check(q.at >= (quotes.get(q.key)?.at ?? 0), '이미 더 최근 시세가 저장돼 있어요.')
           quotes.set(q.key, q)
         }
@@ -829,7 +950,7 @@ export function replay(entries: unknown): Book {
     const keys = new Set([...positions.values()].map(position => position.key))
     for (const key of quotes.keys()) if (!keys.has(key)) quotes.delete(key)
     visibleJournal = journal.flatMap<JournalEntry>(event => {
-      if (removedEntries.has(event.id)) return []
+      if (removedEntries.has(event.id) || (event.type === 'editInvestment' && removedEntries.has(event.ref))) return []
       if (event.type !== 'quotes') return [event]
       const retained = event.quotes.filter(quote => keys.has(quote.key))
       return retained.length ? [{ ...event, quotes: retained }] : []

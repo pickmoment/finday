@@ -17,6 +17,7 @@ export type Action =
   | { type: 'editAmount'; ref: string; currency: Currency; amount: number; toCurrency?: Currency; received?: number }
   | { type: 'editInvestment'; ref: string; currency: Currency; trade?: TradeCorrection; reason?: string; plan?: Plan }
   | { type: 'deleteInvestment'; positionId: string }
+  | { type: 'moveInvestment'; positionId: string; fromAccountId: string; accountId: string }
   | { type: 'archive'; accountId: string }
   // Omitted currency follows account unit corrections. Settlement is the net
   // debit/credit in settlementCurrency minor units (defaulting to the primary balance).
@@ -39,5 +40,5 @@ export type Position = {
 export type JournalEntry = Entry & { saleCurrency?: Currency; investmentEditedAt?: number; syntheticSettlement?: boolean; gross?: number }
 export type Book = { accounts: Account[]; positions: Position[]; movements: Movement[]; quotes: Map<string, Quote>; rates: Map<Currency,{rate:number;at:number}>; journal: JournalEntry[] }
 export type Commit = (action: Action, at?: number) => Promise<void>
-export type InvestmentRoute = { mode: 'new'|'existing'|'watch' } | { mode: 'detail'|'buy'|'sell'|'plan'|'hold'|'delete'; id: string; stageId?: string } | { mode: 'edit'; id: string; entryId: string }
+export type InvestmentRoute = { mode: 'new'|'existing'|'watch' } | { mode: 'detail'|'buy'|'sell'|'plan'|'hold'|'delete'|'move'; id: string; stageId?: string } | { mode: 'edit'; id: string; entryId: string }
 export type AccountRoute = { mode: 'account'|'addCurrency'|'exchange'|'editAmount'|'editAccount'|'rate'|'deposit'|'withdraw'|'transfer'|'adjust'|'reverse'|'archive'; id?: string; ref?: string; kind?: Account['kind']; currency?: Currency }

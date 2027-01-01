@@ -219,6 +219,12 @@ function CalculatorPanel({ id, state, close }: { id: string; state: CalculatorSt
 
 function BasicCalculator({ state }: { state: CalculatorState }) {
   const { expression, output, error, change, evaluate } = state
+  const input = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
+    return () => cancelAnimationFrame(frame)
+  }, [])
 
   function press(key: string) {
     if (key === '=') evaluate()
@@ -229,16 +235,19 @@ function BasicCalculator({ state }: { state: CalculatorState }) {
   }
 
   return <>
-    <input type="text" inputMode="decimal" autoComplete="off" spellCheck={false} maxLength={120} aria-label="수식" placeholder="0"
+    <input ref={input} type="text" inputMode="decimal" autoComplete="off" spellCheck={false} maxLength={120} aria-label="수식" placeholder="0"
       value={expression} onChange={event => change(event.target.value)} onKeyDown={event => {
         if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); evaluate() }
       }} />
     <div className="calculator-result">
       <output className={error ? 'calculator-error' : undefined} aria-label="계산 결과">{output}</output>
-      <CopyResult key={output} value={error ? '' : output} />
+      <CopyResult key={output} value={error ? '' : output} restoreFocus={() => input.current?.focus({ preventScroll: true })} />
     </div>
     <div className="calculator-keys">
-      {keys.map(key => <button type="button" key={key} onClick={() => press(key)} data-equals={key === '=' || undefined}
+      {keys.map(key => <button type="button" key={key} onClick={event => {
+        press(key)
+        if (event.detail) input.current?.focus({ preventScroll: true })
+      }} data-equals={key === '=' || undefined}
         aria-label={key === 'C' ? '모두 지우기' : key === '⌫' ? '한 글자 지우기' : undefined}>
         {key === '⌫' ? <Delete size={17} aria-hidden="true" /> : key}
       </button>)}

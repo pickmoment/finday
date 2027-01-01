@@ -7,6 +7,7 @@ import {
 import { keyFor, soldCost, threshold } from './ledger'
 import { convertMoney, currencyNames, inputAmount, parseAmount, scale, unit } from './money'
 import { addQuantity, inputQuantity, parseQuantity, quantityDigits, shareAmount } from './quantity'
+import { isForeignTicker, isStockCode, normalizeStockCode } from './stockCode'
 import { resolveRate } from './exchangeRates'
 import type { Account, Action, Book, Commit, Currency, Entry, InvestmentRoute, JournalEntry, Plan, Position, Quote, Stage } from './types'
 import { dateTime, fmtQty, Modal, pct, signed, won } from './ui'
@@ -312,9 +313,12 @@ function InvestmentDetail({ book, position, open, editQuotes }: {
 
     <InvestmentHistory position={position} accountCurrency={account?.currency ?? currency}
       edit={account && !account.archived ? entryId => open({ mode: 'edit', id: position.id, entryId }) : undefined} />
-    <div><button type="button" className="btn small danger" onClick={() => open({ mode: 'delete', id: position.id })}>
-      <Trash2 size={15} aria-hidden="true" /> 투자 노트 삭제
-    </button></div>
+    <div className="actions">
+      {account && !account.archived && <button type="button" className="btn small" onClick={() => open({ mode: 'move', id: position.id })}>계좌 변경</button>}
+      <button type="button" className="btn small danger" onClick={() => open({ mode: 'delete', id: position.id })}>
+        <Trash2 size={15} aria-hidden="true" /> 투자 노트 삭제
+      </button>
+    </div>
   </div>
 }
 
@@ -577,21 +581,24 @@ function useSettlement(account: Account | undefined, currency: Currency, rates: 
   }
 }
 
-function OpenForm({ mode, book, open, commit, close, addAccount }: {
+function OpenForm({ mode, book, open, commit, close, addAccount, lastAccountId, rememberAccount }: {
   mode: OpenMode; book: Book; open: (route: InvestmentRoute) => void; commit: Commit; close: () => void; addAccount: () => void;
+  lastAccountId: string; rememberAccount: (id: string) => void;
 }) {
   const accounts = book.accounts.filter((account) => account.kind === 'broker' && !account.archived)
+  const initialAccount = accounts.find(account => account.id === lastAccountId) ?? accounts[0]
   const [kind, setKind] = useState(mode)
-  const [accountId, setAccountId] = useState(accounts[0]?.id ?? '')
+  const [accountId, setAccountId] = useState(initialAccount?.id ?? '')
   const [name, setName] = useState('')
   const [code, setCode] = useState('')
   const [qty, setQty] = useState('')
   const [price, setPrice] = useState('')
   const [fee, setFee] = useState('')
-  const [plan, setPlan] = useState(() => draftFromPlan(accounts[0]?.currency ?? 'KRW'))
+  const [plan, setPlan] = useState(() => draftFromPlan(initialAccount?.currency ?? 'KRW'))
   const [currencyChanged, setCurrencyChanged] = useState(false)
   const account = accounts.find((item) => item.id === accountId)
-  const [currency, setCurrency] = useState<Currency>(accounts[0]?.currency ?? 'KRW')
+  const [currency, setCurrency] = useState<Currency>(initialAccount?.currency ?? 'KRW')
+  const [currencyChoice, setCurrencyChoice] = useState<'account' | 'manual' | 'ticker'>('account')
   const [rate, setRate] = useState('')
   const firstRate = currency !== 'KRW' && !book.rates.has(currency)
   const autoRate = firstRate && currency === 'USD'
@@ -605,7 +612,10 @@ function OpenForm({ mode, book, open, commit, close, addAccount }: {
   const settlement = useSettlement(account, currency, rates, paid, false, autoRate && !rate.trim())
   const basis = units > 0 ? priceMinor + feeMinor / units : 0
   const stop = resolveLevel(plan, 'stop', basis, currency)
-  const key = keyFor(code.trim(), name.trim(), currency)
+  const stockCode = normalizeStockCode(code)
+  const needsForeignCurrency = currency === 'KRW' && isForeignTicker(stockCode)
+  const hasCurrencyAmounts = Boolean(price || fee || plan.stop || plan.goal || plan.stages.some(stage => stage.price))
+  const key = keyFor(stockCode, name.trim(), currency)
   const duplicate = book.positions.find((position) => position.accountId === accountId && position.key === key && position.status !== 'closed')
   const description = openOptions.find((option) => option.mode === kind)?.description
   const submit = watch ? '매수 계획 저장' : existing ? '보유분 등록' : '매수 기록 저장'
@@ -615,10 +625,15 @@ function OpenForm({ mode, book, open, commit, close, addAccount }: {
     if (next === currency) return
     setCurrency(next)
     setRate('')
-    setCurrencyChanged(Boolean(price || fee || plan.stop || plan.goal || plan.stages.some((stage) => stage.price)))
+    setCurrencyChanged(hasCurrencyAmounts)
     setPrice('')
     setFee('')
     setPlan({ ...plan, unit: 'price', stop: '', goal: '', stages: plan.stages.map((stage) => ({ ...stage, price: '' })) })
+  }
+
+  function selectCurrency(next: Currency) {
+    setCurrencyChoice('manual')
+    if (next !== currency) chooseCurrency(next)
   }
 
   if (!accounts.length) return <div className="invest-empty">
@@ -632,13 +647,17 @@ function OpenForm({ mode, book, open, commit, close, addAccount }: {
     const stock = name.trim()
     if (!stock) throw new Error('종목명을 입력해 주세요.')
     if (!account) throw new Error('증권 계좌를 선택해 주세요.')
+    if (stockCode && !isStockCode(stockCode, currency)) {
+      throw new Error(needsForeignCurrency ? '미국 종목 티커라면 거래 통화를 USD로 선택해 주세요.'
+        : currency === 'KRW' ? '국내 종목 코드는 영문·숫자 6자리로 입력해 주세요.' : '해외 종목 코드를 확인해 주세요.')
+    }
     if (duplicate) throw new Error('같은 계좌에 진행 중인 투자 노트가 있어요. 기존 노트에서 기록을 추가해 주세요.')
     if (!watch) checkTradeQuantity(units)
     const planData = buildPlan(plan, watch ? 0 : basis, currency, { idea: !existing, levels: kind === 'new', aroundBasis: kind === 'new' })
     const resolvedRate = firstRate ? await resolveRate(currency, rate) : undefined
     const resolvedRates = resolvedRate === undefined ? rates : new Map(book.rates).set(currency, { rate: resolvedRate, at: 0 })
     return {
-      type: 'open', accountId, name: stock, code: code.trim(), mode: watch ? 'watch' : existing ? 'existing' : 'buy',
+      type: 'open', accountId, name: stock, code: stockCode, mode: watch ? 'watch' : existing ? 'existing' : 'buy',
       ...(currency !== account.currency ? {currency} : {}), ...(resolvedRate === undefined ? {} : {rate:resolvedRate}),
       ...(kind === 'new' ? settlement.fields(resolvedRates) : {}),
       qty: watch ? 0 : units, price: watch ? 0 : priceMinor, fee: watch ? 0 : feeMinor,
@@ -646,7 +665,7 @@ function OpenForm({ mode, book, open, commit, close, addAccount }: {
     }
   }
 
-  return <SubmitForm commit={commit} action={buildAction} onBack={close} onSuccess={close} submit={submit} effectiveTime>
+  return <SubmitForm commit={commit} action={buildAction} onBack={close} onSuccess={() => { rememberAccount(accountId); close() }} submit={submit} effectiveTime>
     <fieldset className="invest-mode-select">
       <legend className="invest-visually-hidden">투자 기록 종류</legend>
       {openOptions.map((option) => <label className="invest-mode-choice" key={option.mode}>
@@ -661,21 +680,35 @@ function OpenForm({ mode, book, open, commit, close, addAccount }: {
     </fieldset>
     <p className="invest-subtle">{description}</p>
     <BrokerAccountPicker accounts={accounts} selected={account} balance={settlement.current} onSelect={next => {
+      rememberAccount(next.id)
       if (next.id === accountId) return
       setAccountId(next.id)
-      chooseCurrency(next.currency)
+      if (currencyChoice === 'account') chooseCurrency(next.currency)
+      else settlement.reset()
     }} />
     <StockSearch select={stock => {
-      if (currency !== stock.currency) chooseCurrency(stock.currency)
+      selectCurrency(stock.currency)
       setName(stock.name.slice(0, 60))
       setCode(stock.code)
     }}/>
     <div className="invest-fields">
       <Field label="종목명"><input required value={name} onChange={(event) => setName(event.target.value)} maxLength={60} placeholder="예: 삼성전자" /></Field>
-      <Field label="종목 코드" optional><input value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} maxLength={currency === 'KRW' ? 6 : 15} pattern={currency === 'KRW' ? '[A-Z0-9]{6}' : '[A-Z0-9][A-Z0-9.\\-]{0,14}'} placeholder={currency === 'KRW' ? '6자리 영문·숫자' : '예: AAPL, BRK.B'} /></Field>
+      <Field label="종목 코드" optional><input value={code} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={15}
+        onChange={event => setCode(event.target.value)} onBlur={event => {
+          const normalized = normalizeStockCode(event.currentTarget.value)
+          setCode(normalized)
+          if (hasCurrencyAmounts) return
+          if (currency === 'KRW' && currencyChoice === 'account' && isForeignTicker(normalized)) {
+            setCurrencyChoice('ticker')
+            chooseCurrency('USD')
+          } else if (currencyChoice === 'ticker' && (!normalized || isStockCode(normalized, 'KRW'))) {
+            setCurrencyChoice('account')
+            chooseCurrency(account?.currency ?? 'KRW')
+          }
+        }} placeholder={currency === 'KRW' ? '예: 005930, AAPL' : '예: AAPL, BRK.B'} /></Field>
     </div>
-    <Field label="거래 통화" hint="체결가, 수수료, 시세와 손절·익절 기준에 적용돼요.">
-      <select value={currency} onChange={e=>chooseCurrency(e.target.value as Currency)}>
+    <Field label="거래 통화" hint={needsForeignCurrency ? '미국 종목 티커라면 USD를 선택해 주세요.' : '체결가, 수수료, 시세와 손절·익절 기준에 적용돼요.'}>
+      <select value={currency} onChange={event => selectCurrency(event.target.value as Currency)}>
         {Object.entries(currencyNames).map(([code,title])=><option key={code} value={code}>{title} ({code}){account?.balances.has(code as Currency) ? ' · 계좌 통화' : ''}</option>)}
       </select>
     </Field>
@@ -894,19 +927,46 @@ function InvestmentEditForm({ position, entry, account, commit, back }: {
   </SubmitForm>
 }
 
-export function InvestmentOverlay({ book, route, open, close, commit, addAccount, editQuotes }: {
+function MoveInvestmentForm({ book, position, commit, back }: { book: Book; position: Position; commit: Commit; back: () => void }) {
+  const [accountId, selectAccount] = useState('')
+  const source = book.accounts.find(account => account.id === position.accountId)
+  const accounts = book.accounts.filter(account => account.kind === 'broker' && !account.archived && account.id !== position.accountId)
+  if (!source || source.archived || !accounts.length) return <div className="invest-empty">
+    <p>변경할 수 있는 다른 증권 계좌가 필요해요.</p>
+    <button type="button" className="btn" onClick={back}>돌아가기</button>
+  </div>
+
+  return <SubmitForm commit={commit} action={() => ({ type: 'moveInvestment', positionId: position.id, fromAccountId: position.accountId, accountId })}
+    onBack={back} onSuccess={back} submit="계좌 변경">
+    <div className="invest-summary"><h3>{position.name}</h3><p className="invest-subtle">현재 계좌 {source.name}</p></div>
+    <Field label="변경할 증권 계좌">
+      <select required value={accountId} onChange={event => selectAccount(event.target.value)}>
+        <option value="">증권 계좌 선택</option>
+        {accounts.map(account => <option key={account.id} value={account.id}>{account.name} · {account.currency}</option>)}
+      </select>
+    </Field>
+    <p>기존 매매 내역도 선택한 계좌에 반영돼요. 원래 거래일부터 두 계좌의 예수금과 보유 내역을 다시 계산해요.</p>
+  </SubmitForm>
+}
+
+export function InvestmentOverlay({ book, route, open, close, commit, addAccount, editQuotes, lastAccountId, rememberAccount }: {
   book: Book; route: InvestmentRoute; open: (route: InvestmentRoute) => void; close: () => void;
   commit: Commit; addAccount: () => void; editQuotes: () => void;
+  lastAccountId: string; rememberAccount: (id: string) => void;
 }) {
   if (!('id' in route)) {
     return <Modal title="투자 기록 추가" close={close} wide>
-      <OpenForm key={route.mode} mode={route.mode} book={book} open={open} commit={commit} close={close} addAccount={addAccount} />
+      <OpenForm key={route.mode} mode={route.mode} book={book} open={open} commit={commit} close={close} addAccount={addAccount}
+        lastAccountId={lastAccountId} rememberAccount={rememberAccount} />
     </Modal>
   }
 
   const position = book.positions.find(({ id }) => id === route.id)
   if (!position) return <Modal title="투자 노트" close={close}><p className="invest-subtle">투자 노트를 찾을 수 없어요.</p></Modal>
   const back = () => open({ mode: 'detail', id: position.id })
+  if (route.mode === 'move') return <Modal key={`move:${position.id}`} title="투자 노트 계좌 변경" close={back}>
+    <MoveInvestmentForm book={book} position={position} commit={commit} back={back} />
+  </Modal>
   if (route.mode === 'delete') return <Modal key={`delete:${position.id}`} title="투자 노트 삭제" close={back}>
     <SubmitForm commit={commit} action={() => ({ type: 'deleteInvestment', positionId: position.id })}
       onBack={back} onSuccess={close} submit="삭제" danger>

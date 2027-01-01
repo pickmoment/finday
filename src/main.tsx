@@ -35,6 +35,8 @@ function Workspace({slot,switchTo}:{slot:StorageSlot;switchTo:(slot:StorageSlot)
   const [portfolio,load]=useState<Portfolio>()
   const [failure,fail]=useState('')
   const [modal,show]=useState<Overlay>(null)
+  const accountPreference=`investment-account:${slot}`
+  const [lastInvestmentAccount,selectInvestmentAccount]=useState(()=>get(accountPreference))
   const [page,setPage]=useState(initialPage)
   const [now,tick]=useState(Date.now)
   const [online,connected]=useState(navigator.onLine)
@@ -51,6 +53,10 @@ function Workspace({slot,switchTo}:{slot:StorageSlot;switchTo:(slot:StorageSlot)
   const addAccount=()=>account({mode:'account',kind:'broker'})
   const invest=(route:InvestmentRoute)=>show({invest:route})
   const editQuotes=()=>show('quotes')
+  function rememberInvestmentAccount(id:string){
+    selectInvestmentAccount(id)
+    set(accountPreference,id)
+  }
   function navigate(to:Page){
     location.hash=to
     setPage(to); close();window.scrollTo(0,0)
@@ -109,7 +115,7 @@ function Workspace({slot,switchTo}:{slot:StorageSlot;switchTo:(slot:StorageSlot)
     if(!portfolio) throw Error('장부를 불러오는 중이에요.')
     const recordedAt=Date.now()
     const entry:Entry={...action,id:crypto.randomUUID(),at:at??recordedAt,recordedAt}
-    if('positionId' in entry && entry.type!=='deleteInvestment'){
+    if('positionId' in entry && entry.type!=='deleteInvestment' && entry.type!=='moveInvestment'){
       const p=portfolio.book.positions.find(p=>p.id===entry.positionId)
       const q=p && book.quotes.get(p.key)
       if(p && q && q.at<=entry.at && threshold(p,q,recordedAt)!=='stale') entry.observed=q.price
@@ -119,6 +125,7 @@ function Workspace({slot,switchTo}:{slot:StorageSlot;switchTo:(slot:StorageSlot)
       show(active => active && typeof active === 'object' && 'invest' in active && active.invest.mode === 'delete' && active.invest.id === action.positionId ? null : active)
       notify('투자 노트를 삭제했어요.')
     }
+    else if(action.type==='moveInvestment') notify('투자 노트 계좌를 변경했어요.')
     else if(action.type!=='quotes'||action.quotes.some(q=>q.source==='manual')) notify((demo?'예시 장부에 ':'')+(action.type==='quotes'?'시세를 반영했어요.':'기록을 저장했어요.'))
   }
   const raw=portfolio?.book??empty
@@ -171,7 +178,8 @@ function Workspace({slot,switchTo}:{slot:StorageSlot;switchTo:(slot:StorageSlot)
     {modal==='quotes' && <Quotes book={book} close={close} commit={commit} feed={feed} settings={()=>show('settings')}/>}
     {modal && typeof modal==='object' && ('account' in modal ?
       <AccountOverlay book={book} route={modal.account} close={close} commit={commit}/>:
-      <InvestmentOverlay book={book} route={modal.invest} close={close} open={invest} addAccount={addAccount} commit={commit} editQuotes={editQuotes}/>)}
+      <InvestmentOverlay book={book} route={modal.invest} close={close} open={invest} addAccount={addAccount} commit={commit} editQuotes={editQuotes}
+        lastAccountId={lastInvestmentAccount} rememberAccount={rememberInvestmentAccount}/>)}
     {toast && !modal && <div role="status" className="toast">{toast}</div>}
   </>
 }
