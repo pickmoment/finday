@@ -1,6 +1,6 @@
 import type { Book, JournalEntry, Position } from './types.ts'
 import { keyFor, soldCost, threshold } from './ledger.ts'
-import { toKrw } from './money.ts'
+import { accountCash, toKrw } from './money.ts'
 
 export type Month = {
   month: number
@@ -34,12 +34,12 @@ export function monthlyAssets(book: Book): Month[] {
   for (const e of book.journal) {
     if (e.type === 'quotes') {
       for (const q of e.quotes) bucket(q.at).prices.set(q.key, q.price)
-    } else bucket(e.at).events.push(e)
+    } else if (e.type !== 'editAmount') bucket(e.at).events.push(e)
   }
   const currencies = new Map(book.accounts.map(a => [a.id, a.currency]))
   const deltas = new Map<string, { cash: number; flow: number }>()
   for (const m of book.movements) {
-    const c = currencies.get(m.accountId)!
+    const c = m.currency
     const delta = deltas.get(m.event.id) ?? { cash: 0, flow: 0 }
     // Balance differences telescope to the rounded account total. Cash flows are
     // valued separately, including each leg of a cross-currency transfer.
@@ -61,7 +61,7 @@ export function monthlyAssets(book: Book): Month[] {
       const delta = deltas.get(e.id)
       cash += delta?.cash ?? 0
       switch (e.type) {
-        case 'account': initial += delta!.flow; break
+        case 'account': case 'addCurrency': initial += delta!.flow; break
         case 'deposit': case 'withdraw': net += delta!.flow; break
         case 'adjust': case 'reverse': adjustment += delta!.flow; break
         case 'transfer': transferDifference += delta!.flow; break
@@ -180,7 +180,7 @@ export function performance(book: Book, now = Date.now()) {
     instruments.set(p.key, instrument)
     if (p.plan.stop) risks.push({ position: p, downside: toKrw(Math.max(0, quote.price - p.plan.stop) * p.qty, p.currency, book.rates) })
   }
-  const total = book.accounts.reduce((sum, a) => sum + toKrw(a.cash, a.currency, book.rates), value)
+  const total = book.accounts.reduce((sum, a) => sum + accountCash(a, book.rates), value)
   const largest = value ? [...instruments.values()].sort((a, b) => b.value - a.value)[0] : undefined
   const mean = (items: number[]) => items.length ? items.reduce((a, b) => a + b, 0) / items.length : null
   return {

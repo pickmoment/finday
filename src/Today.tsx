@@ -44,7 +44,7 @@ export function Today({book,open,editQuotes,addAccount,goAccounts,goAnalytics,no
   const [expanded,setExpanded]=useState(false)
   const openNote=(p:Position)=>open({mode:'detail',id:p.id})
   const hasAccount=book.accounts.some(a=>!a.archived)
-  const foreign=[...new Set([...book.accounts.filter(a=>!a.archived),...held.map(({p})=>p)].map(a=>a.currency).filter(c=>c!=='KRW'))]
+  const foreign=[...new Set([...book.accounts.filter(a=>!a.archived).flatMap(a=>[...a.balances.keys()]),...held.map(({p})=>p.currency)].filter(c=>c!=='KRW'))]
   const broker=book.accounts.some(a=>!a.archived && a.kind==='broker')
   const issues=items.filter(x=>!x.q || x.state==='stale')
   const notices:{label:string;text:string;icon:typeof Bell;tone:string;click:()=>void}[]=[]

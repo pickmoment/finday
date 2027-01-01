@@ -189,7 +189,7 @@ function InvestmentHistory({ position, accountCurrency }: { position: Position; 
         <div className="invest-history-heading"><h4>{title}</h4><time dateTime={new Date(entry.at).toISOString()}>{dateTime(entry.at)}</time></div>
         {(info || entry.observed !== undefined) && <p className="invest-subtle">{[info, entry.observed === undefined ? '' : `판단 시세 ${won(entry.observed, currency)}`].filter(Boolean).join(' · ')}</p>}
         {memo && <p className="invest-plan-text">{memo}</p>}
-        {'settlement' in entry && entry.settlement !== undefined && <p className="invest-subtle">계좌 {entry.type==='sell'?'입금':'출금'} {won(entry.settlement, accountCurrency)}</p>}
+        {'settlement' in entry && entry.settlement !== undefined && <p className="invest-subtle">계좌 {entry.type==='sell'?'입금':'출금'} {won(entry.settlement, entry.settlementCurrency ?? accountCurrency)}</p>}
         {changes}
       </li>)}
     </ol>
@@ -514,31 +514,45 @@ function rateSummary(rates: Book['rates'], ...currencies: Currency[]) {
 // Both forms use the same calculation for the displayed cash and saved settlement.
 function useSettlement(account: Account | undefined, currency: Currency, rates: Book['rates'], net: number, selling = false) {
   const [actual, setActual] = useState('')
-  const cross = account && currency !== account.currency
+  const [selected, select] = useState<Currency>()
+  const payment = selected ?? (account?.balances.has(currency) ? currency : account?.currency ?? currency)
+  const balance = account?.balances.get(payment)
+  const cross = currency !== payment
   let estimate: number | undefined
   let error = ''
   if (account && net >= 0 && Number.isSafeInteger(net)) {
-    try { estimate = convertMoney(net, currency, account.currency, rates) }
+    try { estimate = convertMoney(net, currency, payment, rates) }
     catch (reason) { error = reason instanceof Error ? reason.message : '환율을 확인해 주세요.' }
   }
-  const value = cross && actual ? parseAmount(actual, account.currency) : estimate
+  const value = cross && actual ? parseAmount(actual, payment) : estimate
   const valid = value !== undefined && Number.isSafeInteger(value) && (net === 0 ? value === 0 : value > 0)
-  const after = account && valid ? account.cash + (selling ? value : -value) : undefined
+  const after = balance !== undefined && valid ? balance + (selling ? value : -value) : undefined
   return {
-    reset: () => setActual(''),
+    payment,
+    current: balance !== undefined ? won(balance, payment) : '—',
+    reset: () => { setActual(''); select(undefined) },
     fields: () => {
-      if (!cross) return {}
-      if (!valid) throw Error(error || '계좌 결제 금액을 확인해 주세요.')
-      return { settlement: value }
+      if (cross && !valid) throw Error(error || '계좌 결제 금액을 확인해 주세요.')
+      return {
+        ...(payment !== account?.currency ? { settlementCurrency: payment } : {}),
+        ...(cross ? { settlement: value } : {}),
+      }
     },
-    input: cross && <Field label={`실제 ${selling?'입금':'출금'}액 (${unit(account.currency)})`} optional
-      hint="비워 두면 수수료를 반영한 금액에 기준 환율을 적용해요. 저장 후 환율을 수정해도 결제액은 유지돼요.">
-      <CurrencyInput currency={account.currency} allowZero={net===0} value={actual} onChange={e=>setActual(e.target.value)}
-        placeholder={estimate ? '자동 계산 · '+won(estimate,account.currency) : '자동 계산'} />
-    </Field>,
+    input: account && <>
+      {account.balances.size > 1 && <Field label="결제 통화">
+        <select value={payment} onChange={e => { select(e.target.value as Currency); setActual('') }}>
+          {[...account.balances].map(([c, cash]) => <option key={c} value={c}>{c} · 예수금 {won(cash,c)}</option>)}
+        </select>
+      </Field>}
+      {cross && <Field label={`실제 ${selling?'입금':'출금'}액 (${unit(payment)})`} optional
+        hint="비워 두면 수수료를 반영한 금액에 기준 환율을 적용해요. 저장 후 환율을 수정해도 결제액은 유지돼요.">
+        <CurrencyInput currency={payment} allowZero={net===0} value={actual} onChange={e=>setActual(e.target.value)}
+          placeholder={estimate ? '자동 계산 · '+won(estimate,payment) : '자동 계산'} />
+      </Field>}
+    </>,
     preview: account && <>
-      {cross && <div><dt>{selling?'계좌 입금':'계좌 출금'}</dt><dd>{valid ? won(value, account.currency) : error || '결제액 확인 필요'}</dd></div>}
-      <div><dt>예상 예수금</dt><dd className={after !== undefined && after < 0 ? 'invest-loss' : undefined}>{after === undefined ? '—' : won(after, account.currency)}</dd></div>
+      {cross && <div><dt>{selling?'계좌 입금':'계좌 출금'}</dt><dd>{valid ? won(value, payment) : error || '결제액 확인 필요'}</dd></div>}
+      <div><dt>예상 예수금</dt><dd className={after !== undefined && after < 0 ? 'invest-loss' : undefined}>{after === undefined ? '—' : won(after, payment)}</dd></div>
     </>,
   }
 }
@@ -622,12 +636,12 @@ function OpenForm({ mode, book, open, commit, close, addAccount }: {
       </label>)}
     </fieldset>
     <p className="invest-subtle">{description}</p>
-    <Field label="증권 계좌" hint={account ? `현재 예수금 ${won(account.cash, account.currency)}` : undefined}>
+    <Field label="증권 계좌" hint={account ? `현재 예수금 ${settlement.current}` : undefined}>
       <select required value={accountId} onChange={(event) => {
         setAccountId(event.target.value)
         chooseCurrency(accounts.find(a=>a.id===event.target.value)!.currency)
       }}>
-        {accounts.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.currency}</option>)}
+        {accounts.map((item) => <option key={item.id} value={item.id}>{item.name} · {[...item.balances.keys()].join(' / ')}</option>)}
       </select>
     </Field>
     <StockSearch select={stock => {
@@ -641,12 +655,12 @@ function OpenForm({ mode, book, open, commit, close, addAccount }: {
     </div>
     <Field label="거래 통화" hint="체결가, 수수료, 시세와 손절·익절 기준에 적용돼요.">
       <select value={currency} onChange={e=>chooseCurrency(e.target.value as Currency)}>
-        {Object.entries(currencyNames).map(([code,title])=><option key={code} value={code}>{title} ({code}){account?.currency===code?' · 계좌 통화':''}</option>)}
+        {Object.entries(currencyNames).map(([code,title])=><option key={code} value={code}>{title} ({code}){account?.balances.has(code as Currency) ? ' · 계좌 통화' : ''}</option>)}
       </select>
     </Field>
     {firstRate ? <Field label={`기준 환율 · 1 ${currency}당 원화`} hint="같은 통화의 모든 계좌와 종목에 적용돼요. 계좌 화면에서 수정할 수 있어요.">
       <input type="number" inputMode="decimal" required min="0.000001" step="0.000001" placeholder="원화 환율 입력" value={rate} onChange={e=>setRate(e.target.value)} />
-    </Field> : account && currency!==account.currency && <p className="invest-subtle">{rateSummary(rates,currency,account.currency)} · 계좌에서 환율 수정</p>}
+    </Field> : account && kind === 'new' && currency!==settlement.payment && <p className="invest-subtle">{rateSummary(rates,currency,settlement.payment)} · 계좌에서 환율 수정</p>}
     {currencyChanged && <p className="invest-subtle" role="status">거래 통화가 바뀌어 이전 금액을 지웠어요. {currency} 기준으로 다시 입력해 주세요.</p>}
     {duplicate && <div className="invest-summary">
       <p className="invest-subtle">이 계좌에서 {duplicate.name} 투자 노트를 작성 중이에요.</p>
@@ -726,7 +740,7 @@ function TradeForm({ mode, book, position, selectedStageId, commit, close, back 
     <div className="invest-summary">
       <div className="invest-section-title"><h3>{position.name}</h3><span className="invest-badge">{currency}</span></div>
       <dl className="invest-data">
-        <div><dt>{account?.name ?? '증권 계좌'} 예수금</dt><dd>{account ? won(account.cash, account.currency) : '—'}</dd></div>
+        <div><dt>{account?.name ?? '증권 계좌'} 예수금</dt><dd>{settlement.current}</dd></div>
         {position.qty > 0 && <div><dt>보유 수량</dt><dd>{fmt(position.qty)}주</dd></div>}
       </dl>
     </div>
@@ -746,7 +760,7 @@ function TradeForm({ mode, book, position, selectedStageId, commit, close, back 
       <QuantityField value={qty} onChange={setQty} max={selling ? position.qty : undefined} />
     </div>
     <AmountField label={selling ? '수수료·세금' : '수수료'} currency={currency} value={fee} onChange={setFee} allowZero optional />
-    {account && currency!==account.currency && <p className="invest-subtle">{rateSummary(book.rates,currency,account.currency)} · 계좌에서 환율 수정</p>}
+    {account && currency!==settlement.payment && <p className="invest-subtle">{rateSummary(book.rates,currency,settlement.payment)} · 계좌에서 환율 수정</p>}
     {settlement.input}
     {canRebase && <Field label="추가 매수 후 손절·익절 기준" hint="매수·매도 단계별 가격은 그대로 유지됩니다.">
       <select value={rebase ? 'rate' : 'price'} onChange={e=>setRebase(e.target.value==='rate')}>

@@ -58,7 +58,7 @@ function History({ rows }: { rows: Month[] }) {
       {!!row.rounding && <AmountRow label="원화 환산 반올림" value={row.rounding} />}
       <AmountRow label={index ? '직전 기록 월 대비' : '첫 달 변동액'} value={row.change} />
       <details><summary>계산 방법</summary>
-        <p>초기 등록액은 계좌 개설 잔액과 기존 보유분 원가예요. 순입출금은 이체를 제외한 입금액에서 출금액을 뺀 값이에요.</p>
+        <p>초기 등록액은 통화별 시작 잔액과 기존 보유분 원가예요. 순입출금은 이체를 제외한 입금액에서 출금액을 뺀 값이에요.</p>
         {Boolean(row.transferDifference || row.rounding) && <p>외화 이체 차액은 받은 금액과 보낸 금액을 각각 원화로 환산한 차이예요. 이체 차액과 원 단위 반올림 차이는 투자손익에서 제외해요.</p>}
         {!!row.settlementDifference && <p>매매 결제 차액은 계좌에 기록한 결제액과 현재 기준 환율로 환산한 매매 대금의 차이예요. 투자손익에서 제외해요.</p>}
         <p>실현손익과 평가손익 변동을 더하면 월 투자손익이에요. 시세가 없는 종목은 원가만큼 총자산에서 빼고, 시세를 입력한 달에 다시 더해요.</p>

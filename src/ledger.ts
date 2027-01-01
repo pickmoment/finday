@@ -1,5 +1,5 @@
-import type { Account, Book, Currency, Entry, JournalEntry, Movement, Plan, Position, Quote } from './types.ts'
-import { convertMoney, isCurrency, relabelAmount, toKrw, validRate } from './money.ts'
+import type { Account, Book, Currency, Entry, JournalEntry, Movement, OpeningBalance, Plan, Position, Quote } from './types.ts'
+import { accountCash, convertMoney, isCurrency, relabelAmount, toKrw, validRate } from './money.ts'
 
 export function keyFor(code: string, name: string, currency:Currency='KRW'): string {
   const key = code || `name:${name.trim().normalize('NFC').toUpperCase()}`
@@ -106,6 +106,13 @@ function validatePlan(plan: unknown): asserts plan is Plan {
   }
 }
 
+function validateBalance(value: unknown): asserts value is OpeningBalance {
+  record(value)
+  check(isCurrency(value.currency), '지원하지 않는 통화예요.')
+  amount(value.cash, '잔액')
+  if (value.rate !== undefined) check(validRate(value.rate), '기준 환율을 확인해 주세요.')
+}
+
 function validateEntry(e: unknown): asserts e is Entry {
   record(e)
   text(e.id, '기록 식별자')
@@ -114,7 +121,15 @@ function validateEntry(e: unknown): asserts e is Entry {
   check(e.at <= e.recordedAt, '적용 시각은 기록 시각보다 늦을 수 없어요.')
   const shape = (...keys: string[]) => fields(e, ['id', 'type', 'at', 'recordedAt', 'observed', ...keys])
   if (e.observed !== undefined) amount(e.observed, '판단 시점 가격', 1)
+  if (e.type === 'open' || e.type === 'buy' || e.type === 'sell') {
+    check(e.settlementCurrency === undefined || isCurrency(e.settlementCurrency), '결제 통화를 확인해 주세요.')
+  }
   switch (e.type) {
+    case 'addCurrency':
+      shape('accountId', 'currency', 'cash', 'rate')
+      text(e.accountId, '계좌')
+      validateBalance(e)
+      break
     case 'editAccount':
     case 'account':
       text(e.name, '계좌 별명')
@@ -134,7 +149,14 @@ function validateEntry(e: unknown): asserts e is Entry {
         }
         break
       }
-      shape('kind', 'name', 'cash','accountNumber','currency','rate')
+      shape('kind', 'name', 'cash','accountNumber','currency','rate','additional')
+      if (e.additional !== undefined) {
+        check(Array.isArray(e.additional), '추가 통화 목록을 확인해 주세요.')
+        for (const balance of e.additional) {
+          validateBalance(balance)
+          fields(balance, ['currency', 'cash', 'rate'])
+        }
+      }
       check(e.currency===undefined || isCurrency(e.currency),'지원하지 않는 통화예요.')
       if(e.rate!==undefined) check(validRate(e.rate),'환율은 양수로 소수점 여섯 자리까지 입력해 주세요.')
       check(e.kind === 'cash' || e.kind === 'broker', '계좌 종류를 확인해 주세요.')
@@ -145,12 +167,22 @@ function validateEntry(e: unknown): asserts e is Entry {
       check(isCurrency(e.currency) && e.currency!=='KRW','외화 통화를 확인해 주세요.')
       check(validRate(e.rate),'환율은 양수로 소수점 여섯 자리까지 입력해 주세요.')
       break
+    case 'editAmount':
+      shape('ref', 'currency', 'amount', 'toCurrency', 'received')
+      text(e.ref, '수정할 기록')
+      check(isCurrency(e.currency), '수정할 통화를 확인해 주세요.')
+      amount(e.amount, '수정 금액')
+      if (e.toCurrency !== undefined) check(isCurrency(e.toCurrency), '입금 통화를 확인해 주세요.')
+      if (e.received !== undefined) amount(e.received, '입금 금액', 1)
+      break
     case 'archive':
       shape('accountId')
       text(e.accountId, '계좌')
       break
     case 'deposit': case 'withdraw': case 'transfer': case 'adjust': case 'reverse':
-      shape('accountId', 'amount', 'reason', 'to', 'ref','received')
+      shape('accountId', 'amount', 'reason', 'to', 'ref','received','currency','toCurrency')
+      check(e.currency === undefined || isCurrency(e.currency), '거래 통화를 확인해 주세요.')
+      check(e.toCurrency === undefined || (e.type === 'transfer' && isCurrency(e.toCurrency)), '입금 통화를 확인해 주세요.')
       text(e.accountId, '계좌')
       text(e.reason, '사유', e.type !== 'adjust' && e.type !== 'reverse')
       amount(e.amount, '금액', e.type === 'adjust' || e.type === 'reverse' ? 0 : 1)
@@ -164,7 +196,7 @@ function validateEntry(e: unknown): asserts e is Entry {
       } else check(e.ref === undefined, '정정 외 기록에 원본 참조가 있어요.')
       break
     case 'open':
-      shape('accountId', 'mode', 'name', 'code', 'price', 'qty', 'fee', 'plan', 'currency', 'rate', 'settlement')
+      shape('accountId', 'mode', 'name', 'code', 'price', 'qty', 'fee', 'plan', 'currency', 'rate', 'settlement', 'settlementCurrency')
       check(e.currency===undefined || isCurrency(e.currency),'지원하지 않는 거래 통화예요.')
       if(e.rate!==undefined) check(validRate(e.rate),'기준 환율을 확인해 주세요.')
       text(e.accountId, '계좌')
@@ -179,7 +211,7 @@ function validateEntry(e: unknown): asserts e is Entry {
       validatePlan(e.plan)
       break
     case 'buy': case 'sell':
-      shape('positionId', 'price', 'qty', 'fee', 'reason', 'stageId', 'plan', 'settlement')
+      shape('positionId', 'price', 'qty', 'fee', 'reason', 'stageId', 'plan', 'settlement', 'settlementCurrency')
       text(e.positionId, '투자 노트')
       amount(e.qty, '수량', 1)
       amount(e.price, '체결가', 1)
@@ -284,20 +316,35 @@ function projectUnits(entries:Entry[]) {
     if(e.type==='quotes') for(const q of e.quotes) nativePrices.add(q.key)
   }
   const current=new Map<string,Currency>()
+  const extra=new Map<string,Set<Currency>>()
   const rates:Book['rates']=new Map()
   const positions=new Map<string,Extract<Entry,{type:'open'}>>()
   const owners=new Map<string,Map<string,string>>()
   const journal:JournalEntry[]=[]
+  const index = new Map<string, number>()
+  const archived = new Set<string>()
+  const reversed = new Set<string>()
+  const revisions = new Map<string, Map<Currency,number>>()
   function register(c:Currency,rate:number|undefined,at:number) {
     if(c!=='KRW' && !rates.has(c)) {
       check(rate!==undefined,'처음 등록하는 외화의 원화 환율을 입력해 주세요.')
       rates.set(c,{rate,at})
     } else check(rate===undefined,'기존 환율은 환율 수정에서 변경해 주세요.')
   }
-  function units(id:string) {
-    const from=current.get(id)
-    check(from,'연결된 계좌를 찾을 수 없어요.')
-    const to=final.get(id)??from
+  function addBalance(id:string, balance:OpeningBalance, at:number) {
+    const currencies=extra.get(id)
+    check(currencies,'연결된 계좌를 찾을 수 없어요.')
+    check(current.get(id)!==balance.currency && !currencies.has(balance.currency),'이미 등록된 계좌 통화예요.')
+    register(balance.currency,balance.rate,at)
+    currencies.add(balance.currency)
+  }
+  // Only the primary balance follows historical unit corrections.
+  function units(id:string, currency?:Currency) {
+    const primary=current.get(id)
+    check(primary,'연결된 계좌를 찾을 수 없어요.')
+    const from=currency??primary
+    check(from===primary || extra.get(id)?.has(from),'계좌에 등록되지 않은 통화예요.')
+    const to=from===primary ? final.get(id)??from : from
     return {from,to,convert:(value:number)=>relabelAmount(value,from,to)}
   }
   function track(p:Extract<Entry,{type:'open'}>) {
@@ -306,18 +353,77 @@ function projectUnits(entries:Entry[]) {
     if(!owners.has(source)) owners.set(source,new Map())
     owners.get(source)!.set(p.id,keyFor(p.code,p.name,p.currency??to))
   }
+  // Revisions are appended to the log. Replace only the projected copy so
+  // replay checks every subsequent balance and keeps original dates and IDs.
+  function applyEdit(edit: Extract<Entry, {type:'editAmount'}>) {
+    const i = index.get(edit.ref)
+    check(i !== undefined, '수정할 기록을 찾을 수 없어요.')
+    const event = journal[i]
+    check(event && event.recordedAt <= edit.recordedAt && !reversed.has(edit.ref), '수정할 수 없는 기록이에요.')
+    check(event.type === 'account' || event.type === 'addCurrency' || event.type === 'deposit'
+      || event.type === 'withdraw' || event.type === 'adjust' || event.type === 'transfer', '금액 수정 대상이 아니에요.')
+    const id = event.type === 'account' ? event.id : event.accountId
+    check(!archived.has(id) && !(event.type === 'transfer' && archived.has(event.to!)), '보관된 계좌의 기록은 수정할 수 없어요.')
+    const source = units(id, edit.currency)
+    const value = source.convert(edit.amount)
+    const times = revisions.get(event.id) ?? new Map<Currency,number>()
+    times.set(source.to, edit.recordedAt)
+    revisions.set(event.id, times)
+    if (event.type !== 'transfer') {
+      check(edit.toCurrency === undefined && edit.received === undefined, '이체 외 기록에 입금 정보가 있어요.')
+    }
+    if (event.type === 'account' || event.type === 'addCurrency') {
+      if (source.to === (event.currency ?? 'KRW')) journal[i] = {...event, cash: value}
+      else {
+        check(event.type === 'account' && event.additional?.some(b => b.currency === source.to), '개설 당시의 통화를 확인해 주세요.')
+        journal[i] = {...event, additional: event.additional!.map(b => b.currency === source.to ? {...b,cash:value} : b)}
+      }
+      return
+    }
+    check(source.to === (event.currency ?? units(id).to), '원본 거래와 통화가 달라요.')
+    check(event.type === 'adjust' || value > 0, '수정 금액은 0보다 커야 해요.')
+    if (event.type !== 'transfer') {
+      journal[i] = {...event, amount: value}
+      return
+    }
+    const target = units(event.to!, edit.toCurrency)
+    times.set(target.to, edit.recordedAt)
+    check(target.to === (event.toCurrency ?? units(event.to!).to), '원본 이체와 입금 통화가 달라요.')
+    // A past unit correction may have brought different amounts into the same currency.
+    const different = source.from !== target.from || (event.received !== undefined &&
+      relabelAmount(event.amount, source.to, source.from) !== relabelAmount(event.received, target.to, target.from))
+    check(different === (edit.received !== undefined), '이체의 실제 입금 금액을 확인해 주세요.')
+    const received = target.convert(edit.received ?? edit.amount)
+    journal[i] = {...event, amount: value, received: source.to === target.to && value === received ? undefined : received}
+  }
   for(const e of entries) {
+    index.set(e.id, journal.length)
+    if (e.type === 'archive') archived.add(e.accountId)
+    if (e.type === 'reverse') reversed.add(e.ref!)
     if(e.type==='account') {
       const currency=e.currency??'KRW'
       register(currency,e.rate,e.recordedAt)
       current.set(e.id,currency)
+      extra.set(e.id,new Set())
+      for (const balance of e.additional??[]) addBalance(e.id,balance,e.recordedAt)
       const {to,convert}=units(e.id)
       journal.push(to===currency?e:{...e,currency:to,rate:undefined,cash:convert(e.cash)})
+      continue
+    }
+    if(e.type==='editAmount') {
+      applyEdit(e)
+      journal.push(e)
+      continue
+    }
+    if(e.type==='addCurrency') {
+      addBalance(e.accountId,e,e.recordedAt)
+      journal.push(e)
       continue
     }
     if(e.type==='editAccount' && e.unitChange) {
       const {from,to,rate}=e.unitChange
       check(current.get(e.accountId)===from,'변경 전 계좌 통화가 일치하지 않아요.')
+      check(!extra.get(e.accountId)?.has(to),'추가 통화와 기본 통화가 겹쳐요.')
       register(to,rate,e.recordedAt)
       current.set(e.accountId,to)
       for(const p of positions.values()) if(p.accountId===e.accountId && !p.currency) {
@@ -344,27 +450,41 @@ function projectUnits(entries:Entry[]) {
     const position=e.type==='open'?e:'positionId' in e?positions.get(e.positionId):undefined
     if(e.type==='open' || e.type==='buy' || e.type==='sell') {
       check(position,'진행 중인 투자 노트를 찾을 수 없어요.')
-      const {from,to,convert}=units(position.accountId)
+      const {from}=units(position.accountId)
+      const payment=units(position.accountId,e.settlementCurrency)
       const trades=e.type!=='open' || e.mode==='buy'
-      const cross=position.currency && position.currency!==from
+      check(trades || e.settlementCurrency===undefined,'매매할 때만 결제 통화를 지정해 주세요.')
+      const cross=(position.currency??from)!==payment.from
       const net=safe(e.price*e.qty+(e.type==='sell'?-e.fee:e.fee))
       if(trades && cross) {
         amount(e.settlement,'계좌 결제 금액',net===0?0:1)
         check(net!==0 || e.settlement===0,'결제 금액을 확인해 주세요.')
       } else check(e.settlement===undefined,'다른 통화로 매매할 때만 결제 금액을 입력해 주세요.')
-      // A separately chosen currency stays fixed across account unit corrections.
-      // Only the historical cash leg follows the account, even if units now match.
-      if(position.currency) {
-        journal.push(trades && (cross || from!==to) ? {...e,settlement:convert(e.settlement??net)} : e)
-        continue
-      }
+      // Project price and payment independently. A fixed trade currency can
+      // match the payment at execution but differ after a primary correction.
+      const item = !position.currency && final.has(position.accountId)
+        ? projectPrice(e,units(position.accountId)) : e
+      if(trades && (cross || (position.currency && payment.from!==payment.to))) {
+        journal.push({...item,settlement:payment.convert(e.settlement??net),
+          ...(e.settlementCurrency ? {settlementCurrency:payment.to} : {})})
+      } else if (e.settlementCurrency && payment.from!==payment.to) {
+        journal.push({...item,settlementCurrency:payment.to})
+      } else journal.push(item)
+      continue
     } else if(position?.currency) {journal.push(e);continue}
     if(e.type==='transfer') {
-      const source=units(e.accountId), target=units(e.to!)
+      const source=units(e.accountId,e.currency), target=units(e.to!,e.toCurrency)
+      check(e.to!==e.accountId || source.from!==target.from,'서로 다른 계좌 또는 통화를 선택해 주세요.')
       check(source.from===target.from ? e.received===undefined : e.received!==undefined,
         '통화가 다를 때만 실제 입금 금액을 입력해 주세요.')
       const amount=source.convert(e.amount), received=target.convert(e.received??e.amount)
-      journal.push({...e,amount,received:source.to===target.to && amount===received?undefined:received})
+      journal.push({...e,amount,received:source.to===target.to && amount===received?undefined:received,
+        ...(e.currency?{currency:source.to}:{}),...(e.toCurrency?{toCurrency:target.to}:{})})
+      continue
+    }
+    if('amount' in e) {
+      const source=units(e.accountId,e.currency)
+      journal.push(source.from===source.to ? e : {...e,amount:source.convert(e.amount),...(e.currency?{currency:source.to}:{})})
       continue
     }
     if(!final.size) {journal.push(e);continue}
@@ -386,10 +506,11 @@ function projectUnits(entries:Entry[]) {
     }
     const accountId='positionId' in e ? positions.get(e.positionId)?.accountId : 'accountId' in e ? e.accountId : undefined
     if(!accountId || !final.has(accountId)) {journal.push(e);continue}
-    const {convert,from}=units(accountId)
-    const item:JournalEntry={...e}
+    journal.push(projectPrice(e,units(accountId)))
+  }
+  function projectPrice<T extends Entry>(e:T,{convert,from}:ReturnType<typeof units>): T & {saleCurrency?: Currency} {
+    const item:T & {saleCurrency?: Currency}={...e}
     if(item.type==='sell') item.saleCurrency=from
-    if('amount' in item) item.amount=convert(item.amount)
     if('price' in item) {
       item.price=convert(item.price)
       item.fee=convert(item.fee)
@@ -400,16 +521,16 @@ function projectUnits(entries:Entry[]) {
       item.plan={...plan,stop:convert(plan.stop),goal:convert(plan.goal),
         stages:plan.stages.map(s=>({...s,price:convert(s.price)}))}
     }
-    journal.push(item)
+    return item
   }
-  return {rates,journal}
+  return {rates,journal,revisions}
 }
 
 /** Rebuild balances and holdings from the append-only log. Inputs are never mutated. */
 export function replay(entries: unknown): Book {
   check(Array.isArray(entries), '거래 기록은 목록 형식이어야 해요.')
   for(const e of entries) validateEntry(e)
-  const {rates,journal}=projectUnits(entries)
+  const {rates,journal,revisions}=projectUnits(entries)
   const accounts = new Map<string, Account>()
   const positions = new Map<string, Position>()
   const movements: Movement[] = []
@@ -419,6 +540,7 @@ export function replay(entries: unknown): Book {
   const active = new Map<string, Set<string>>()
   const lastAt = new Map<string, number>()
   const corrections = new Map<string, Movement>()
+  const lastRevision = new Map<string,number>()
 
   function accountFor(id: string, event?: Entry) {
     const account = accounts.get(id)
@@ -431,14 +553,25 @@ export function replay(entries: unknown): Book {
     return account
   }
 
-  function move(account: Account, event: Entry, delta: number, reason: string) {
-    const before = account.cash
+  function move(account: Account, event: Entry, delta: number, reason: string, currency = account.currency) {
+    const before = account.balances.get(currency)
+    check(before !== undefined, '계좌에 등록되지 않은 통화예요.')
     const after = safe(before + delta)
-    check(after >= 0, `${account.name} 계좌의 잔액이 부족해요.`)
-    account.cash = after
-    const movement = { accountId: account.id, event, before, after, reason }
+    check(after >= 0, `${account.name} 계좌의 ${currency} 잔액이 부족해요.`)
+    account.balances.set(currency, after)
+    const editedAt = revisions.get(event.id)?.get(currency)
+    if (editedAt !== undefined) {
+      const key = account.id + '/' + currency
+      lastRevision.set(key, Math.max(editedAt, lastRevision.get(key) ?? 0))
+    }
+    const movement = { accountId: account.id, currency, event, before, after, reason, editedAt }
     movements.push(movement)
     if (event.type === 'adjust') corrections.set(event.id, movement)
+  }
+
+  function openBalance(account: Account, event: Entry, balance: OpeningBalance) {
+    account.balances.set(balance.currency, 0)
+    move(account, event, balance.cash, '통화 추가', balance.currency)
   }
 
   for (const e of journal) {
@@ -447,11 +580,20 @@ export function replay(entries: unknown): Book {
     switch (e.type) {
       case 'account': {
         const currency=e.currency??'KRW'
-        const account = { id: e.id, name: e.name, kind: e.kind, archived: false, cash: 0, currency, accountNumber:e.accountNumber??'' }
+        const account: Account = {
+          id: e.id, name: e.name, kind: e.kind, archived: false, currency, accountNumber:e.accountNumber??'',
+          balances: new Map([[currency, 0]]),
+          get cash() { return this.balances.get(this.currency)! },
+        }
         accounts.set(e.id, account)
         active.set(e.id, new Set())
         lastAt.set(e.id, e.at)
         move(account, e, e.cash, '계좌 등록')
+        for (const balance of e.additional??[]) openBalance(account, e, balance)
+        break
+      }
+      case 'addCurrency': {
+        openBalance(accountFor(e.accountId, e), e, e)
         break
       }
       case 'editAccount': {
@@ -463,9 +605,10 @@ export function replay(entries: unknown): Book {
         break
       }
       case 'rate': break
+      case 'editAmount': break // Already applied at the original transaction's date.
       case 'archive': {
         const account = accountFor(e.accountId, e)
-        check(!account.cash, '잔액이 0인 계좌만 보관할 수 있어요.')
+        check([...account.balances.values()].every(n => n === 0), '모든 통화의 잔액이 0인 계좌만 보관할 수 있어요.')
         for (const p of positions.values()) {
           check(p.accountId !== account.id || p.status !== 'open', '보유 종목이 남아 있는 계좌는 보관할 수 없어요.')
         }
@@ -475,21 +618,26 @@ export function replay(entries: unknown): Book {
       case 'deposit': case 'withdraw': case 'transfer': case 'adjust': case 'reverse': {
         const account = accountFor(e.accountId, e)
         if (e.type === 'adjust') {
-          check(account.cash !== e.amount, '조정 전후 잔액이 같아요.')
-          move(account, e, e.amount - account.cash, e.reason)
+          const currency = e.currency ?? account.currency
+          const before = account.balances.get(currency)!
+          // Revising an earlier amount can make an existing adjustment unnecessary.
+          const lastEdit = lastRevision.get(account.id + '/' + currency) ?? 0
+          check(before !== e.amount || lastEdit > (revisions.get(e.id)?.get(currency) ?? e.recordedAt),
+            '조정 전후 잔액이 같아요.')
+          move(account, e, e.amount - before, e.reason, e.currency)
         } else if (e.type === 'reverse') {
           const original = corrections.get(e.ref!)
           check(original?.accountId === account.id, '정정할 수 있는 잔액 조정 기록이 아니에요.')
-          move(account, e, original.before - original.after, e.reason)
+          check(!e.currency || original.currency === e.currency, '원본 조정과 통화가 달라요.')
+          move(account, e, original.before - original.after, e.reason, original.currency)
           corrections.delete(e.ref!)
         } else if (e.type === 'transfer') {
-          check(e.to !== e.accountId, '서로 다른 계좌를 선택해 주세요.')
           const target = accountFor(e.to!, e)
-          move(account, e, -e.amount, e.reason || `${target.name}(으)로 이체`)
-          move(target, e, e.received??e.amount, e.reason || `${account.name}에서 이체`)
+          move(account, e, -e.amount, e.reason || `${target.name}(으)로 이체`, e.currency)
+          move(target, e, e.received??e.amount, e.reason || `${account.name}에서 이체`, e.toCurrency)
         } else {
           const deposit = e.type === 'deposit'
-          move(account, e, deposit ? e.amount : -e.amount, e.reason || (deposit ? '입금' : '출금'))
+          move(account, e, deposit ? e.amount : -e.amount, e.reason || (deposit ? '입금' : '출금'), e.currency)
         }
         break
       }
@@ -506,7 +654,7 @@ export function replay(entries: unknown): Book {
         const plan = setPlan(e.plan, e.mode)
         if (e.mode === 'buy') {
           firstBuy(plan, cost, e.qty)
-          move(account, e, -(e.settlement??cost), `${e.name} 매수`)
+          move(account, e, -(e.settlement??cost), `${e.name} 매수`, e.settlementCurrency)
         }
         positions.set(e.id, {
           id: e.id, accountId: account.id, name: e.name, code: e.code, key, currency,
@@ -527,7 +675,7 @@ export function replay(entries: unknown): Book {
         } else {
           const delta = trade(p, e)
           const cash=e.settlement===undefined?delta:e.type==='buy'?-e.settlement:e.settlement
-          move(account, e, cash, `${p.name} ${e.type === 'buy' ? '매수' : '매도'} · ${e.reason}`)
+          move(account, e, cash, `${p.name} ${e.type === 'buy' ? '매수' : '매도'} · ${e.reason}`, e.settlementCurrency)
           if (!p.qty) active.get(account.id)!.delete(p.key)
         }
         p.events.push(e)
@@ -545,8 +693,8 @@ export function replay(entries: unknown): Book {
 
   let total = 0
   let cost = 0
-  const accountValues=new Map([...accounts.values()].map(a=>[a.id,a.cash]))
-  for (const account of accounts.values()) total = safe(total + toKrw(account.cash,account.currency,rates))
+  const accountValues=new Map([...accounts.values()].map(a=>[a.id,accountCash(a,rates,a.currency)]))
+  for (const account of accounts.values()) total = safe(total + accountCash(account,rates))
   for (const p of positions.values()) {
     cost = safe(cost + toKrw(p.cost,p.currency,rates))
     const market=(quotes.get(p.key)?.price ?? 0) * p.qty

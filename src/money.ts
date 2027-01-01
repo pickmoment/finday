@@ -1,4 +1,4 @@
-import type { Book, Currency } from './types.ts'
+import type { Account, Book, Currency } from './types.ts'
 
 export const currencyNames: Record<Currency,string> = {
   KRW:'대한민국 원', USD:'미국 달러', JPY:'일본 엔', EUR:'유로', CNY:'중국 위안', HKD:'홍콩 달러',
@@ -59,9 +59,18 @@ export function toKrw(minor:number,c:Currency,rates:Book['rates']):number {
   return convertMoney(minor,c,'KRW',rates)
 }
 
-// Round each account's cash and each position's value and basis separately.
+// Round each currency balance and each position separately, directly into the display unit.
+export function accountCash(account: Account, rates: Book['rates'], unit: Currency = 'KRW') {
+  let total = 0
+  for (const [currency, cash] of account.balances) {
+    total += convertMoney(cash, currency, unit, rates)
+    if (!Number.isSafeInteger(total)) throw Error('환산 금액이 너무 큽니다.')
+  }
+  return total
+}
+
 export function valuation(book:Book) {
-  const cash=book.accounts.reduce((sum,a)=>sum+toKrw(a.cash,a.currency,book.rates),0)
+  const cash=book.accounts.reduce((sum,a)=>sum+accountCash(a,book.rates),0)
   let value=0, basis=0, missing=0
   for (const p of book.positions) {
     if (p.status!=='open') continue
