@@ -111,6 +111,11 @@ function Workspace({slot,switchTo}:{slot:StorageSlot;switchTo:(slot:StorageSlot)
       current.current=value;load(value);tick(Date.now())
     }finally{lock.current=false}
   }
+  async function restore(entries:Entry[]){
+    await replace(entries)
+    show(active=>active==='settings'?null:active)
+    notify((demo?'예시 장부':'내 장부')+'에 기록 '+entries.length+'건을 복원했어요.')
+  }
   const commit:Commit=async(action,at)=>{
     if(!portfolio) throw Error('장부를 불러오는 중이에요.')
     const recordedAt=Date.now()
@@ -168,7 +173,7 @@ function Workspace({slot,switchTo}:{slot:StorageSlot;switchTo:(slot:StorageSlot)
       </button>)}
       <p className="muted small-text">두 장부는 이 브라우저에 따로 저장됩니다. 기기를 바꾸기 전에 설정에서 백업해 주세요.</p>
     </div></Modal>}
-    {modal==='settings' && <Settings book={book} entries={portfolio.data} demo={demo} close={close} replace={replace}>
+    {modal==='settings' && <Settings book={book} entries={portfolio.data} demo={demo} close={close} restore={restore}>
       <div className="split"><strong>{demo?'예시 장부':'내 장부'}</strong><button className="btn small" onClick={()=>show('books')}>장부 전환</button></div>
       <div className="split"><label><input type="checkbox" checked={privacy} onChange={toggle}/> 금액 가리기</label>
         <span className="badge">{offlineReady?'오프라인 사용 가능':online?'온라인':'오프라인'}</span></div>
