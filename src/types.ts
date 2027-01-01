@@ -11,7 +11,7 @@ export type TradeCorrection = { qty: number; price: number; fee: number; settlem
 export type Action =
   | { type: 'account'; name: string; kind: 'cash'|'broker'; cash: number; accountNumber?: string; currency?: Currency; rate?: number; additional?: OpeningBalance[] }
   | ({ type: 'addCurrency'; accountId: string } & OpeningBalance)
-  | { type: 'editAccount'; accountId: string; name: string; accountNumber: string; unitChange?: { from: Currency; to: Currency; rate?: number } }
+  | { type: 'editAccount'; accountId: string; name: string; accountNumber: string; kind?: Account['kind']; unitChange?: { from: Currency; to: Currency; rate?: number } }
   | { type: 'rate'; currency: Currency; rate: number }
   | { type: 'deposit'|'withdraw'|'adjust'|'transfer'|'reverse'; accountId: string; amount: number; reason: string; currency?: Currency; to?: string; toCurrency?: Currency; ref?: string; received?: number }
   | { type: 'editAmount'; ref: string; currency: Currency; amount: number; toCurrency?: Currency; received?: number }
@@ -40,5 +40,5 @@ export type Position = {
 export type JournalEntry = Entry & { saleCurrency?: Currency; investmentEditedAt?: number; syntheticSettlement?: boolean; gross?: number }
 export type Book = { accounts: Account[]; positions: Position[]; movements: Movement[]; quotes: Map<string, Quote>; rates: Map<Currency,{rate:number;at:number}>; journal: JournalEntry[] }
 export type Commit = (action: Action, at?: number) => Promise<void>
-export type InvestmentRoute = { mode: 'new'|'existing'|'watch' } | { mode: 'detail'|'buy'|'sell'|'plan'|'hold'|'delete'|'move'; id: string; stageId?: string } | { mode: 'edit'; id: string; entryId: string }
+export type InvestmentRoute = { mode: 'new'|'existing'|'watch' } | { mode: 'detail'|'chart'|'buy'|'sell'|'plan'|'hold'|'delete'|'move'; id: string; stageId?: string } | { mode: 'edit'; id: string; entryId: string }
 export type AccountRoute = { mode: 'account'|'addCurrency'|'exchange'|'editAmount'|'editAccount'|'rate'|'deposit'|'withdraw'|'transfer'|'adjust'|'reverse'|'archive'; id?: string; ref?: string; kind?: Account['kind']; currency?: Currency }

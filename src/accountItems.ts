@@ -10,6 +10,14 @@ export type AccountItem = {
   code?: string
 } & ({ amount: number; krw: number } | { amount: null; krw: null })
 
+export const accountSorts = {
+  registered: '등록순',
+  name: '계좌명순',
+  highest: '원화 합계 높은순',
+  lowest: '원화 합계 낮은순',
+}
+export type AccountSort = keyof typeof accountSorts
+
 export function accountItems(book: Book) {
   const groups = book.accounts.map(account => {
     const name = account.kind === 'broker' ? '예수금' : '현금 잔액'
@@ -45,4 +53,16 @@ export function sumAccountItems(items: AccountItem[]) {
     else holdings += item.krw
   }
   return { cash, holdings, missing, total: cash + holdings }
+}
+
+export function sortAccountGroups(groups: ReturnType<typeof accountItems>, sort: AccountSort) {
+  const rows = groups.map(group => ({ ...group, totals: sumAccountItems(group.items) }))
+  if (sort === 'registered') return rows
+  if (sort === 'name') {
+    const byName = new Intl.Collator('ko-KR', { numeric: true })
+    return rows.sort((left, right) => byName.compare(left.account.name, right.account.name))
+  }
+  return rows.sort((left, right) => sort === 'highest'
+    ? right.totals.total - left.totals.total
+    : left.totals.total - right.totals.total)
 }

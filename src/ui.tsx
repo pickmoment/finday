@@ -23,7 +23,7 @@ export const signed = (n: number,c:Currency='KRW') => (n>0 && !privacy ? '+' : '
 export const pct = (ratio: number) => !Number.isFinite(ratio) ? '—' : (ratio>0?'+':'')+(ratio*100).toFixed(2)+'%'
 export const dateTime = (time: number) => new Date(time).toLocaleString('ko-KR', {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})
 export const dateKey = (d: Date) => new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10)
-export function Modal({title,close,children,wide=false}:{title:string;close:()=>void;children:ReactNode;wide?:boolean}) {
+export function Modal({title,close,children,wide=false,className}:{title:string;close:()=>void;children:ReactNode;wide?:boolean;className?:string}) {
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
   useEffect(()=>{
@@ -32,7 +32,7 @@ export function Modal({title,close,children,wide=false}:{title:string;close:()=>
     return ()=>dialog.close()
   },[])
   useEffect(()=>{ ref.current?.scrollTo(0,0) },[title])
-  return <dialog className={wide?'modal wide':'modal'} ref={ref} aria-labelledby={id} onCancel={e=>{e.preventDefault(); close()}}>
+  return <dialog className={['modal',wide && 'wide',className].filter(Boolean).join(' ')} ref={ref} aria-labelledby={id} onCancel={e=>{e.preventDefault(); e.stopPropagation(); close()}}>
     <div className="modal-top"><h2 id={id}>{title}</h2><button className="icon-btn" aria-label="닫기" type="button" onClick={close}><X size={21}/></button></div>
     <CalculatorWidget />
     <div className="modal-body">{children}</div>

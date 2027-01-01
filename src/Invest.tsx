@@ -1,7 +1,8 @@
-import { useId, useRef, useState } from 'react'
+import { lazy, Suspense, useId, useRef, useState } from 'react'
 import type { ChangeEvent, ComponentPropsWithoutRef, FormEvent, PropsWithChildren, ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
-  ArrowDownLeft, ArrowUpRight, BookOpen, CalendarDays, Check, ChevronRight, CircleAlert,
+  ArrowDownLeft, ArrowUpRight, BookOpen, CalendarDays, ChartCandlestick, Check, ChevronRight, CircleAlert,
   ClipboardList, Pencil, Plus, Search, Trash2, X,
 } from 'lucide-react'
 import { keyFor, soldCost, threshold } from './ledger'
@@ -15,7 +16,10 @@ import { AccountFilter, useAccountFilter } from './AccountFilter'
 import { BrokerAccountPicker } from './BrokerAccountPicker'
 import { ListSort } from './ListSort'
 import { StockSearch } from './StockSearch'
+import { supportsStockChart } from './stockChartData'
 import './invest.css'
+
+const StockChart = lazy(() => import('./StockChart'))
 
 type NoteFilter = 'all' | Position['status']
 const noteSorts = { latest: '최근 기록순', oldest: '오래된 기록순', name: '종목명순', account: '계좌명순' }
@@ -280,7 +284,12 @@ function InvestmentDetail({ book, position, open, editQuotes }: {
     {position.status !== 'closed' && <section className="invest-summary" aria-label="보유 및 시세 정보">
       <div className="invest-section-title">
         <h3>{position.status === 'watch' ? '종목 시세' : '보유 현황'}</h3>
-        <button type="button" className="invest-inline-button" onClick={editQuotes}><Search size={14} aria-hidden="true" /> 시세 조회</button>
+        <div className="actions">
+          <button type="button" className="invest-inline-button" onClick={() => open({ mode: 'chart', id: position.id })}>
+            <ChartCandlestick size={15} aria-hidden="true" /> 차트 보기
+          </button>
+          <button type="button" className="invest-inline-button" onClick={editQuotes}><Search size={14} aria-hidden="true" /> 시세 조회</button>
+        </div>
       </div>
       <dl className="invest-data">
         <div>
@@ -442,24 +451,42 @@ function AmountField({ label, currency, value, onChange, allowZero, optional }: 
   </Field>
 }
 
-function PlanFields({ draft, onChange, basis, currency, ideaRequired, levelsRequired, stageId }: {
+function PlanFields({ draft, onChange, basis, currency, ideaRequired, levelsRequired, stageId, chartStock }: {
   draft: PlanDraft; onChange: (draft: PlanDraft) => void; basis: number; currency: Currency; ideaRequired: boolean; levelsRequired: boolean; stageId?: string;
+  chartStock?: Pick<Position, 'name' | 'code'>
 }) {
   const unitName = useId()
+  const [showChart, setShowChart] = useState(false)
   const percent = draft.unit === 'percent'
+  const canChart = chartStock?.code && supportsStockChart(currency) && isStockCode(chartStock.code, currency)
   const set = <K extends keyof PlanDraft,>(key: K, value: PlanDraft[K]) => onChange({ ...draft, [key]: value })
   const setStage = (id: string, changes: Partial<StageDraft>) => set('stages', draft.stages.map((stage) => stage.id === id ? { ...stage, ...changes } : stage))
+  const asPercent = (amount: number) => String(Number(((amount / basis - 1) * 100).toPrecision(15)))
   const toPercent = () => {
     if (percent || !(basis > 0)) return
     const convert = (field: 'stop' | 'goal') => {
       const minorAmount = resolveLevel(draft, field, basis, currency)
-      return minorAmount > 0 ? String(Number(((minorAmount / basis - 1) * 100).toPrecision(15))) : ''
+      return minorAmount > 0 ? asPercent(minorAmount) : ''
     }
     onChange({ ...draft, unit: 'percent', stop: convert('stop'), goal: convert('goal') })
   }
 
   return <section className="invest-form-section invest-plan-section">
-    <h3>투자 계획</h3>
+    <div className="invest-section-title">
+      <h3>투자 계획</h3>
+      {canChart && <button type="button" className="invest-inline-button" onClick={() => setShowChart(true)}>
+        <ChartCandlestick size={15} aria-hidden="true" /> 차트 참고
+      </button>}
+    </div>
+    {showChart && canChart && chartStock && createPortal(
+      <Modal title={(chartStock.name || chartStock.code) + ' 가격 차트'} close={() => setShowChart(false)} wide className="stock-chart-modal">
+        <Suspense fallback={<p role="status">차트를 불러오는 중이에요.</p>}>
+          <StockChart stock={{ ...chartStock, currency }}
+            levels={{ avg: basis, stop: resolveLevel(draft, 'stop', basis, currency), goal: resolveLevel(draft, 'goal', basis, currency) }}
+            onUsePrice={!percent || basis > 0 ? (field, minorPrice) => set(field, percent ? asPercent(minorPrice) : inputAmount(minorPrice, currency)) : undefined} />
+        </Suspense>
+      </Modal>, document.body
+    )}
     <Field label="투자 아이디어" optional={!ideaRequired}>
       <textarea value={draft.idea} onChange={(event) => set('idea', event.target.value)} maxLength={500} required={ideaRequired} placeholder="이 종목에 투자하는 이유를 적어 주세요." />
     </Field>
@@ -764,7 +791,8 @@ function OpenForm({ mode, book, open, commit, close, addAccount, lastAccountId, 
         {stop > 0 && <div><dt>손절 기준 예상 손익</dt><dd className={signClass(shareAmount(stop, units) - paid)}>{signed(shareAmount(stop, units) - paid, currency)}</dd></div>}
       </dl>}
     </>}
-    <PlanFields draft={plan} onChange={setPlan} basis={watch ? 0 : basis} currency={currency} ideaRequired={!existing} levelsRequired={kind === 'new'} />
+    <PlanFields draft={plan} onChange={setPlan} basis={watch ? 0 : basis} currency={currency} ideaRequired={!existing} levelsRequired={kind === 'new'}
+      chartStock={{ name: name.trim(), code: stockCode }} />
   </SubmitForm>
 }
 
@@ -894,7 +922,7 @@ function DecisionForm({ mode, position, quote, commit, close, back }: {
       {!updatePlan && position.plan.idea && <p className="invest-plan-text">{position.plan.idea}</p>}
     </div>
     {!updatePlan && <p className="invest-subtle">계속 보유로 기록한 뒤에도 현재 기준에 따른 상태를 확인할 수 있어요.</p>}
-    {updatePlan && <PlanFields draft={draft} onChange={setDraft} basis={position.avg} currency={currency} ideaRequired levelsRequired={position.status === 'open'} />}
+    {updatePlan && <PlanFields draft={draft} onChange={setDraft} basis={position.avg} currency={currency} ideaRequired levelsRequired={position.status === 'open'} chartStock={position} />}
     <Field label={updatePlan ? '계획 변경 사유' : '계속 보유하는 이유'}>
       <textarea required value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} placeholder={updatePlan ? '어떤 변화로 계획을 다시 정했나요?' : '처음 세운 판단 기준이 지금도 유효한가요?'} />
     </Field>
@@ -996,6 +1024,11 @@ export function InvestmentOverlay({ book, route, open, close, commit, addAccount
   const position = book.positions.find(({ id }) => id === route.id)
   if (!position) return <Modal title="투자 노트" close={close}><p className="invest-subtle">투자 노트를 찾을 수 없어요.</p></Modal>
   const back = () => open({ mode: 'detail', id: position.id })
+  if (route.mode === 'chart') return <Modal key={`chart:${position.id}`} title={position.name + ' 가격 차트'} close={back} wide className="stock-chart-modal">
+    <Suspense fallback={<p role="status">차트를 불러오는 중이에요.</p>}>
+      <StockChart stock={position} levels={{ avg: position.avg, stop: position.plan.stop, goal: position.plan.goal }} />
+    </Suspense>
+  </Modal>
   if (route.mode === 'move') return <Modal key={`move:${position.id}`} title="투자 노트 계좌 변경" close={back}>
     <MoveInvestmentForm book={book} position={position} commit={commit} back={back} />
   </Modal>

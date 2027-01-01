@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Archive, ArrowDownLeft, ArrowLeftRight, ArrowRight, ArrowUpRight, Check, ChevronRight, CirclePlus, Eye, EyeOff, History, Landmark, Pencil, Plus, RefreshCw, SlidersHorizontal, Table2, TrendingUp, Undo2, Wallet } from 'lucide-react'
 import type { Account, AccountRoute, Action, Book, Commit, Currency, Movement, OpeningBalance } from './types'
 import { accountCash, convertMoney, currencyNames, inputAmount, parseAmount, relabelAmount, scale, toKrw, unit } from './money'
@@ -6,6 +6,8 @@ import { resolveRate, supportsAutomaticRate } from './exchangeRates'
 import { quantityDigits, shareAmount } from './quantity'
 import { dateTime, isPrivate, maskedAccountNumber, Modal, signed, won } from './ui'
 import { AccountSummary } from './AccountSummary'
+import { accountItems, accountSorts, sortAccountGroups, type AccountSort } from './accountItems'
+import { ListSort } from './ListSort'
 import './accounts.css'
 
 const titles: Record<AccountRoute['mode'], string> = {
@@ -108,11 +110,16 @@ type AccountsPageProps = { book: Book; open: (r: AccountRoute) => void; invest: 
 export function AccountsPage({ book, open, invest, summary }: AccountsPageProps) {
   const [selected, setSelected] = useState('')
   const [showArchived, setShowArchived] = useState(false)
+  const [sort, setSort] = useState<AccountSort>('registered')
+  const [summarySort, setSummarySort] = useState<AccountSort>('registered')
+  const groups = useMemo(() => accountItems(book), [book])
   const active = book.accounts.filter(a => !a.archived)
   const archivedCount = book.accounts.length - active.length
-  const accounts = showArchived || !active.length ? book.accounts : active
+  const includeArchived = showArchived || !active.length
+  const accounts = includeArchived ? book.accounts : active
   const current = accounts.find(a => a.id === selected) ?? accounts[0]
   const portfolio = !summary && current && holdings(book, current)
+  const rows = summary ? [] : sortAccountGroups(groups.filter(({ account }) => includeArchived || !account.archived), sort)
   const rate = current && book.rates.get(current.currency)
   return <div className="acc-page">
     <div className="page-head"><div><h1>{summary ? '계좌 전체 합산' : '계좌'}</h1><p className="acc-subtitle">{summary ? '계좌나 개별 항목을 체크해 원화로 합산하세요.' : '계좌별 자산과 자금의 흐름을 확인하세요.'}</p></div><div className="actions">
@@ -123,16 +130,21 @@ export function AccountsPage({ book, open, invest, summary }: AccountsPageProps)
       <a href="#accounts" aria-current={summary ? undefined : 'page'}><Wallet size={16} aria-hidden="true" />계좌별 보기</a>
       <a href="#account-summary" aria-current={summary ? 'page' : undefined}><Table2 size={16} aria-hidden="true" />전체 합산</a>
     </nav>
-    {summary ? <AccountSummary book={book} /> : !current || !portfolio ? <section className="card acc-empty"><span className="acc-bank-icon"><Wallet /></span><h2>첫 계좌를 만들어 보세요</h2><p>별명과 현재 잔액을 입력하면 자산 기록을 시작할 수 있어요.</p>
+    {summary ? <AccountSummary groups={groups} sort={summarySort} onSortChange={setSummarySort} /> : !current || !portfolio ? <section className="card acc-empty"><span className="acc-bank-icon"><Wallet /></span><h2>첫 계좌를 만들어 보세요</h2><p>별명과 현재 잔액을 입력하면 자산 기록을 시작할 수 있어요.</p>
       <button className="btn primary" onClick={() => open({ mode: 'account' })}><CirclePlus size={16} /> 첫 계좌 만들기</button>
     </section> : <div className="acc-layout">
-      <section className="card acc-selector" aria-label="내 계좌 목록"><div className="acc-panel-title"><h2>내 계좌</h2><span>{accounts.length}개</span></div>
-        <div className="acc-account-list">{accounts.map(account => {
-          const { unit, cash, value, missing } = holdings(book, account)
+      <section className="card acc-selector" aria-label="내 계좌 목록"><div className="acc-panel-title">
+        <div className="acc-panel-heading"><h2>내 계좌</h2><span>{rows.length}개</span></div>
+        <ListSort label="내 계좌 정렬" options={accountSorts} value={sort} onChange={setSort} />
+      </div>
+        <div className="acc-account-list">{rows.map(({ account, items, totals }) => {
+          const currency = account.balances.size > 1 ? 'KRW' : account.currency
+          const amount = currency === 'KRW' ? totals.total : items.reduce((sum, item) =>
+            item.amount === null ? sum : sum + convertMoney(item.amount, item.currency, currency, book.rates), 0)
           const Icon = account.kind === 'broker' ? TrendingUp : Landmark
           return <button className={'acc-choice ' + (current.id === account.id ? 'is-selected' : '')} key={account.id} aria-pressed={current.id === account.id} onClick={() => setSelected(account.id)}>
             <span className={'acc-bank-icon ' + account.kind}><Icon size={19} /></span>
-            <span className="acc-choice-body"><small>{kindName(account)} · {currencyLabel(account)}{account.archived && ' · 보관됨'}</small><strong>{account.name}</strong><span>{won(cash + value, unit)}{missing ? ' *' : ''}</span></span>
+            <span className="acc-choice-body"><small>{kindName(account)} · {currencyLabel(account)}{account.archived && ' · 보관됨'}</small><strong>{account.name}</strong><span>{won(amount, currency)}{totals.missing ? ' *' : ''}</span></span>
             <ChevronRight size={15} className="acc-chevron" />
           </button>
         })}</div>
@@ -295,6 +307,8 @@ function AccountProfile({ book, route, close, commit }: AccountOverlayProps) {
   const [numberMode, setNumberMode] = useState<'keep' | 'replace' | 'remove'>(account?.accountNumber ? 'keep' : 'replace')
   const shared = book.rates.get(currency)
   const changing = account && account.currency !== currency
+  const changingKind = account && account.kind !== kind
+  const kindBlocked = changingKind && kind === 'cash' && book.positions.some(p => p.accountId === account.id)
   const firstRate = currency !== 'KRW' && !shared
   let preview = '', blocked = ''
   if (changing) {
@@ -310,18 +324,19 @@ function AccountProfile({ book, route, close, commit }: AccountOverlayProps) {
     if (editing) {
       if (!account) throw new Error('수정할 계좌를 찾을 수 없어요.')
       return { type: 'editAccount', accountId: account.id, name: nextName, accountNumber,
+        ...(changingKind ? { kind } : {}),
         ...(changing ? {unitChange:{from:account.currency, to:currency, ...(firstRate?{rate:await resolveRate(currency, rate)}:{})}} : {}) }
     }
     return { type: 'account', name: nextName, kind, cash: readAmount(cash, currency, true), currency, accountNumber,
       ...(additional.length ? { additional: await Promise.all(additional.map(d => openingBalance(book, d))) } : {}), ...(firstRate ? { rate: await resolveRate(currency, rate) } : {}) }
   }
-  return <EntryForm commit={commit} close={close} action={action} effectiveAt={effectiveAt} disabled={!!blocked} label={changing?'통화 단위 변경 및 저장':'저장'}>
+  return <EntryForm commit={commit} close={close} action={action} effectiveAt={effectiveAt} disabled={!!blocked || kindBlocked} label={changing?'통화 단위 변경 및 저장':'저장'}>
     <label className="field">계좌 별명<input autoFocus placeholder="생활비 통장" value={name} onChange={e => setName(e.target.value)} required /></label>
-    {editing && account ? <p className="acc-profile-info">{kindName(account)}</p> :
-      <fieldset className="acc-kind"><legend>계좌 종류</legend><div>{(['cash', 'broker'] as const).map(k => {
-        const Icon = k === 'cash' ? Landmark : TrendingUp
-        return <label key={k} className={kind === k ? 'checked' : ''}><input type="radio" name="account-kind" value={k} checked={kind === k} onChange={() => setKind(k)} /><Icon size={17} />{k === 'cash' ? '현금 계좌' : '증권 계좌'}{kind === k && <Check size={14} />}</label>
-      })}</div></fieldset>}
+    <fieldset className="acc-kind"><legend>계좌 종류</legend><div>{(['cash', 'broker'] as const).map(k => {
+      const Icon = k === 'cash' ? Landmark : TrendingUp
+      return <label key={k} className={kind === k ? 'checked' : ''}><input type="radio" name="account-kind" value={k} checked={kind === k} onChange={() => setKind(k)} /><Icon size={17} />{k === 'cash' ? '현금 계좌' : '증권 계좌'}{kind === k && <Check size={14} />}</label>
+    })}</div></fieldset>
+    {kindBlocked && <p className="error" role="alert">이 계좌의 투자 노트를 다른 증권 계좌로 옮긴 후 변경할 수 있어요.</p>}
       <label className="field">기본 통화<select value={currency} onChange={e => { setCurrency(e.target.value as Currency); setRate('') }}>{available.map(code => <option key={code} value={code}>{currencyNames[code]} ({code})</option>)}</select></label>
       {changing && <div className="acc-unit-change" aria-live="polite">
         {blocked ? <p className="error" role="alert">{blocked}</p> : <>

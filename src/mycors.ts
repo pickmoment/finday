@@ -1,5 +1,8 @@
 import { readFeed, requestJson } from './feed.ts'
 import { keyFor } from './ledger.ts'
+import { isStockCode } from './stockCode.ts'
+import { readStockCandles, supportsStockChart, type ChartFrequency } from './stockChartData.ts'
+import type { Currency } from './types.ts'
 
 export const mycorsUrl = 'https://mycors.moongux.workers.dev/'
 const api = mycorsUrl + 'alpha-square/'
@@ -78,6 +81,19 @@ async function lookup(code: string, signal: AbortSignal, fetcher: typeof fetch) 
   if (!stock || stock.code !== code) return
   cache.set(code, { stock, expires: Date.now() + 3_600_000 })
   return stock
+}
+
+export async function requestStockChart(code: string, currency: Currency, freq: ChartFrequency, signal: AbortSignal, fetcher: typeof fetch = fetch) {
+  signal.throwIfAborted()
+  if (!supportsStockChart(currency) || !isStockCode(code, currency)) {
+    throw Error('국내 종목 코드(KRW) 또는 미국 티커(USD)를 등록해 주세요.')
+  }
+  const stock = await lookup(code, signal, fetcher)
+  if (stock?.currency !== currency) throw Error('Alpha Square에서 이 거래 통화의 종목을 찾을 수 없어요.')
+  const params = new URLSearchParams({ freq, limit: '400', include_current_candle: 'false' })
+  if (currency === 'KRW') params.set('kr-stock-exchange', 'UNIFIED')
+  const payload = await requestJson(api + `data/v3/prices/candles/${stock.id}?` + params, signal, fetcher)
+  return readStockCandles(payload, currency)
 }
 
 async function batch(stocks: Instrument[], signal: AbortSignal, fetcher: typeof fetch) {

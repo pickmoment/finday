@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
-import { accountItems, sumAccountItems, type AccountItem } from './accountItems'
-import type { Book } from './types'
+import { accountSorts, sortAccountGroups, sumAccountItems, type accountItems, type AccountItem, type AccountSort } from './accountItems'
+import { ListSort } from './ListSort'
 import { won } from './ui'
 import './account-summary.css'
 
@@ -32,11 +32,14 @@ function Totals({ label, totals, selection }: {
   </section>
 }
 
-export function AccountSummary({ book }: { book: Book }) {
+export function AccountSummary({ groups, sort, onSortChange }: {
+  groups: ReturnType<typeof accountItems>
+  sort: AccountSort
+  onSortChange: (sort: AccountSort) => void
+}) {
   const [excluded, setExcluded] = useState<Set<string>>(() => new Set())
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [showArchived, setShowArchived] = useState(false)
-  const groups = useMemo(() => accountItems(book), [book])
   const archivedCount = groups.filter(({ account }) => account.archived).length
   const visible = groups.filter(({ account }) => showArchived || !account.archived)
   const items = visible.flatMap(group => group.items)
@@ -74,6 +77,7 @@ export function AccountSummary({ book }: { book: Book }) {
         <div className="acc-summary-buttons">
           <button className="btn small" disabled={selected.length === items.length} onClick={() => select(items, true)}>전체 선택</button>
           <button className="btn small" disabled={selected.length === 0} onClick={() => select(items, false)}>전체 해제</button>
+          {visible.length > 0 && <ListSort label="계좌 전체 합산 정렬" options={accountSorts} value={sort} onChange={onSortChange} />}
         </div>
         <div className="acc-summary-filters">
           {([['cash', '현금·예수금'], ['holding', '보유 종목']] as const).map(([kind, label]) => {
@@ -91,8 +95,7 @@ export function AccountSummary({ book }: { book: Book }) {
             <th scope="col" className="acc-summary-component">보유 평가액</th>
             <th scope="col">계좌 합계 <small>원화</small></th>
           </tr></thead>
-          {visible.map(({ account, items }) => {
-            const totals = sumAccountItems(items)
+          {sortAccountGroups(visible, sort).map(({ account, items, totals }) => {
             const isExpanded = expanded.has(account.id)
             return <tbody key={account.id}>
               <tr className="acc-summary-account">

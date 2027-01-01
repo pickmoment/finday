@@ -150,8 +150,9 @@ function validateEntry(e: unknown): asserts e is Entry {
         check(!e.accountNumber || (e.accountNumber.length<=40 && /^[0-9 -]+$/.test(e.accountNumber) && /[0-9]/.test(e.accountNumber)), '계좌번호는 숫자, 공백, 하이픈으로 40자 이내로 입력해 주세요.')
       }
       if(e.type==='editAccount'){
-        shape('accountId','name','accountNumber','unitChange')
+        shape('accountId','name','accountNumber','kind','unitChange')
         text(e.accountId,'계좌')
+        check(e.kind === undefined || e.kind === 'cash' || e.kind === 'broker', '계좌 종류를 확인해 주세요.')
         if(e.unitChange!==undefined) {
           const change=e.unitChange
           record(change)
@@ -355,12 +356,10 @@ function projectUnits(entries:Entry[]) {
   const final=new Map<string,Currency>()
   const nativePrices=new Set<string>()
   const accountsAtMove = new Map<string, Currency>()
-  const brokerIds = new Set<string>()
   const moves = new Map<string, { accountId: string; from: Currency; to: Currency }[]>()
   for(const e of entries) {
     if (e.type === 'account') {
       accountsAtMove.set(e.id, e.currency ?? 'KRW')
-      if (e.kind === 'broker') brokerIds.add(e.id)
     }
     if(e.type==='editAccount' && e.unitChange) {
       final.set(e.accountId,e.unitChange.to)
@@ -369,13 +368,14 @@ function projectUnits(entries:Entry[]) {
     if(e.type==='quotes') for(const q of e.quotes) nativePrices.add(q.key)
     if (e.type === 'moveInvestment') {
       const from = accountsAtMove.get(e.fromAccountId), to = accountsAtMove.get(e.accountId)
-      check(from && to && brokerIds.has(e.accountId), '변경할 증권 계좌를 찾을 수 없어요.')
+      check(from && to, '변경할 증권 계좌를 찾을 수 없어요.')
       const history = moves.get(e.positionId) ?? []
       history.push({ accountId: e.accountId, from, to })
       moves.set(e.positionId, history)
     }
   }
   const current=new Map<string,Currency>()
+  const accountKinds = new Map<string, Account['kind']>()
   const extra=new Map<string,Set<Currency>>()
   const rates:Book['rates']=new Map()
   const positions=new Map<string,Extract<Entry,{type:'open'}>>()
@@ -542,6 +542,7 @@ function projectUnits(entries:Entry[]) {
       const currency=e.currency??'KRW'
       register(currency,e.rate,e.recordedAt)
       current.set(e.id,currency)
+      accountKinds.set(e.id, e.kind)
       extra.set(e.id,new Set())
       for (const balance of e.additional??[]) addBalance(e.id,balance,e.recordedAt)
       const {to,convert}=units(e.id)
@@ -570,6 +571,7 @@ function projectUnits(entries:Entry[]) {
       const position = positions.get(e.positionId)
       check(position && !deletedInvestments.has(position.id), '계좌를 변경할 투자 노트를 찾을 수 없어요.')
       check(position.accountId === e.fromAccountId, '투자 노트의 기존 계좌를 확인해 주세요.')
+      check(accountKinds.get(e.accountId) === 'broker', '변경할 증권 계좌를 찾을 수 없어요.')
       check(!archived.has(e.fromAccountId) && !archived.has(e.accountId), '보관된 계좌의 투자 노트는 옮길 수 없어요.')
       check(e.at >= position.at && e.recordedAt >= position.recordedAt, '계좌 변경 시각을 확인해 주세요.')
       const moved = { ...position, accountId: e.accountId, currency: tradeUnits(position).from }
@@ -584,15 +586,26 @@ function projectUnits(entries:Entry[]) {
       journal.push(e)
       continue
     }
-    if(e.type==='editAccount' && e.unitChange) {
-      const {from,to,rate}=e.unitChange
-      check(current.get(e.accountId)===from,'변경 전 계좌 통화가 일치하지 않아요.')
-      check(!extra.get(e.accountId)?.has(to),'추가 통화와 기본 통화가 겹쳐요.')
-      register(to,rate,e.recordedAt)
-      current.set(e.accountId,to)
-      for(const p of positions.values()) if(p.accountId===e.accountId && !p.currency) {
-        owners.get(keyFor(p.code,p.name,from))?.delete(p.id)
-        track(p)
+    if(e.type==='editAccount') {
+      if (e.kind !== undefined) {
+        check(accountKinds.has(e.accountId), '수정할 계좌를 찾을 수 없어요.')
+        if (e.kind === 'cash') {
+          for (const p of positions.values()) {
+            check(p.accountId !== e.accountId || deletedInvestments.has(p.id), '이 계좌의 투자 노트를 다른 증권 계좌로 옮긴 후 변경할 수 있어요.')
+          }
+        }
+        accountKinds.set(e.accountId, e.kind)
+      }
+      if (e.unitChange) {
+        const {from,to,rate}=e.unitChange
+        check(current.get(e.accountId)===from,'변경 전 계좌 통화가 일치하지 않아요.')
+        check(!extra.get(e.accountId)?.has(to),'추가 통화와 기본 통화가 겹쳐요.')
+        register(to,rate,e.recordedAt)
+        current.set(e.accountId,to)
+        for(const p of positions.values()) if(p.accountId===e.accountId && !p.currency) {
+          owners.get(keyFor(p.code,p.name,from))?.delete(p.id)
+          track(p)
+        }
       }
       journal.push(e)
       continue
@@ -604,6 +617,8 @@ function projectUnits(entries:Entry[]) {
     }
     if(e.type==='open') {
       const {from}=units(e.accountId)
+      // A moved note replays on its destination timeline, possibly before a kind change.
+      check(accountKinds.get(e.accountId) === 'broker', '증권 계좌에만 종목을 등록할 수 있어요.')
       const currency=e.currency??from
       register(currency,e.rate,e.recordedAt)
       check(!e.code || isStockCode(e.code, currency),
@@ -836,6 +851,7 @@ export function replay(entries: unknown): Book {
         check(account, '수정할 계좌를 찾을 수 없어요.')
         account.name=e.name
         account.accountNumber=e.accountNumber
+        if (e.kind !== undefined) account.kind = e.kind
         if(e.unitChange) move(account,e,0,e.unitChange.from+' → '+e.unitChange.to)
         break
       }
@@ -879,7 +895,6 @@ export function replay(entries: unknown): Book {
       case 'open': {
         const removed = deletedInvestments.has(e.id)
         const account = accountFor(e.accountId, removed ? undefined : e)
-        check(account.kind === 'broker', '증권 계좌에만 종목을 등록할 수 있어요.')
         const currency=e.currency??account.currency
         const key = keyFor(e.code, e.name, currency)
         // Earlier quotes may still be shared with another note for the same security.
