@@ -109,13 +109,17 @@ function Workspace({slot,switchTo}:{slot:StorageSlot;switchTo:(slot:StorageSlot)
     if(!portfolio) throw Error('장부를 불러오는 중이에요.')
     const recordedAt=Date.now()
     const entry:Entry={...action,id:crypto.randomUUID(),at:at??recordedAt,recordedAt}
-    if('positionId' in entry){
+    if('positionId' in entry && entry.type!=='deleteInvestment'){
       const p=portfolio.book.positions.find(p=>p.id===entry.positionId)
       const q=p && book.quotes.get(p.key)
       if(p && q && q.at<=entry.at && threshold(p,q,recordedAt)!=='stale') entry.observed=q.price
     }
     await replace([...portfolio.data,entry])
-    if(action.type!=='quotes'||action.quotes.some(q=>q.source==='manual')) notify((demo?'예시 장부에 ':'')+(action.type==='quotes'?'시세를 반영했어요.':'기록을 저장했어요.'))
+    if(action.type==='deleteInvestment') {
+      show(active => active && typeof active === 'object' && 'invest' in active && active.invest.mode === 'delete' && active.invest.id === action.positionId ? null : active)
+      notify('투자 노트를 삭제했어요.')
+    }
+    else if(action.type!=='quotes'||action.quotes.some(q=>q.source==='manual')) notify((demo?'예시 장부에 ':'')+(action.type==='quotes'?'시세를 반영했어요.':'기록을 저장했어요.'))
   }
   const raw=portfolio?.book??empty
   const feed=useFeed(raw,url,commit,!!modal||!portfolio)

@@ -312,6 +312,9 @@ function InvestmentDetail({ book, position, open, editQuotes }: {
 
     <InvestmentHistory position={position} accountCurrency={account?.currency ?? currency}
       edit={account && !account.archived ? entryId => open({ mode: 'edit', id: position.id, entryId }) : undefined} />
+    <div><button type="button" className="btn small danger" onClick={() => open({ mode: 'delete', id: position.id })}>
+      <Trash2 size={15} aria-hidden="true" /> 투자 노트 삭제
+    </button></div>
   </div>
 }
 
@@ -470,8 +473,8 @@ function PlanFields({ draft, onChange, basis, currency, ideaRequired, levelsRequ
   </section>
 }
 
-function SubmitForm({ commit, action, onBack, onSuccess, submit, effectiveTime = false, children }: PropsWithChildren<{
-  commit: Commit; action: () => Action | Promise<Action>; onBack: () => void; onSuccess: () => void; submit: string; effectiveTime?: boolean;
+function SubmitForm({ commit, action, onBack, onSuccess, submit, effectiveTime = false, danger = false, children }: PropsWithChildren<{
+  commit: Commit; action: () => Action | Promise<Action>; onBack: () => void; onSuccess: () => void; submit: string; effectiveTime?: boolean; danger?: boolean;
 }>) {
   const [error, setError] = useState('')
   const [effectiveAt, setEffectiveAt] = useState('')
@@ -507,7 +510,7 @@ function SubmitForm({ commit, action, onBack, onSuccess, submit, effectiveTime =
     {error && <p role="alert" className="invest-error">{error}</p>}
     <div className="invest-form-actions">
       <button type="button" className="btn" onClick={onBack} disabled={pending}>취소</button>
-      <button type="submit" className="btn primary" disabled={pending}>{pending ? '저장 중…' : submit}</button>
+      <button type="submit" className={danger ? 'btn danger' : 'btn primary'} disabled={pending}>{pending ? (danger ? '삭제 중…' : '저장 중…') : submit}</button>
     </div>
   </form>
 }
@@ -904,6 +907,14 @@ export function InvestmentOverlay({ book, route, open, close, commit, addAccount
   const position = book.positions.find(({ id }) => id === route.id)
   if (!position) return <Modal title="투자 노트" close={close}><p className="invest-subtle">투자 노트를 찾을 수 없어요.</p></Modal>
   const back = () => open({ mode: 'detail', id: position.id })
+  if (route.mode === 'delete') return <Modal key={`delete:${position.id}`} title="투자 노트 삭제" close={back}>
+    <SubmitForm commit={commit} action={() => ({ type: 'deleteInvestment', positionId: position.id })}
+      onBack={back} onSuccess={close} submit="삭제" danger>
+      <h3>{position.name}</h3>
+      <p>투자 계획과 판단, 매수·매도 기록을 장부에서 삭제해요. 예수금, 보유 수량과 손익이 다시 계산돼요.</p>
+      <p className="invest-subtle">백업 파일에는 원본 기록과 삭제 이력이 함께 남아요.</p>
+    </SubmitForm>
+  </Modal>
   if (route.mode === 'edit') {
     const account = book.accounts.find(item => item.id === position.accountId)
     const entry = position.events.find(item => item.id === route.entryId)

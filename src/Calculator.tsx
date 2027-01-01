@@ -1,10 +1,14 @@
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent, PropsWithChildren } from 'react'
 import { Calculator as CalculatorIcon, Delete, X } from 'lucide-react'
 import { calculate } from './arithmetic'
+import { CopyResult } from './CopyResult'
+import { MiniSheet } from './CalculatorSheet'
+import { sheetCellCount, sheetEntryLength } from './miniSheet'
 import './calculator.css'
 
 type Point = { x: number; y: number }
+type Mode = 'basic' | 'sheet'
 
 type CalculatorState = {
   open: boolean
@@ -16,11 +20,18 @@ type CalculatorState = {
   error: boolean
   change: (expression: string) => void
   evaluate: () => void
+  mode: Mode
+  switchMode: (mode: Mode) => void
+  sheet: string[]
+  selectedCell: number
+  selectCell: (index: number) => void
+  changeCell: (index: number, value: string) => void
 }
 
 const CalculatorContext = createContext<CalculatorState | null>(null)
 const keys = ['C', '(', ')', '⌫', '7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', '0', '.', '=', '+']
 const positionKey = 'finday:calculator-position'
+const sheetKey = 'finday:calculator-sheet'
 const arrowMoves: Record<string, Point> = {
   ArrowLeft: { x: -16, y: 0 }, ArrowRight: { x: 16, y: 0 },
   ArrowUp: { x: 0, y: -16 }, ArrowDown: { x: 0, y: 16 },
@@ -42,12 +53,29 @@ function savePosition(position: Point) {
   catch { /* Keep the position for the current session. */ }
 }
 
+function readSheet(): string[] {
+  try {
+    const saved: unknown = JSON.parse(sessionStorage.getItem(sheetKey) ?? 'null')
+    if (Array.isArray(saved)) return Array.from({ length: sheetCellCount }, (_, index) =>
+      typeof saved[index] === 'string' ? saved[index].slice(0, sheetEntryLength) : '')
+  } catch { /* Use an empty sheet when browser storage is unavailable. */ }
+  return Array<string>(sheetCellCount).fill('')
+}
+
 export function CalculatorProvider({ children }: PropsWithChildren) {
   const [open, setOpen] = useState(false)
   const [position, move] = useState(readPosition)
   const [expression, setExpression] = useState('')
   const [output, setOutput] = useState('')
   const [error, setError] = useState(false)
+  const [mode, switchMode] = useState<Mode>('basic')
+  const [sheet, setSheet] = useState(readSheet)
+  const [selectedCell, selectCell] = useState(0)
+
+  useEffect(() => {
+    try { sessionStorage.setItem(sheetKey, JSON.stringify(sheet)) }
+    catch { /* Keep cell edits in memory when storage is unavailable. */ }
+  }, [sheet])
 
   function change(value: string) {
     setExpression(value.slice(0, 120))
@@ -66,7 +94,18 @@ export function CalculatorProvider({ children }: PropsWithChildren) {
     }
   }
 
-  return <CalculatorContext.Provider value={{ open, toggle: () => setOpen(value => !value), position, move, expression, output, error, change, evaluate }}>
+  function changeCell(index: number, value: string) {
+    setSheet(previous => {
+      const updated = previous.slice()
+      updated[index] = value.slice(0, sheetEntryLength)
+      return updated
+    })
+  }
+
+  return <CalculatorContext.Provider value={{
+    open, toggle: () => setOpen(value => !value), position, move, expression, output, error, change, evaluate,
+    mode, switchMode, sheet, selectedCell, selectCell, changeCell,
+  }}>
     {children}
   </CalculatorContext.Provider>
 }
@@ -128,7 +167,7 @@ export function CalculatorWidget() {
   }
 
   const style = position ? { '--position-x': position.x, '--position-y': position.y } as CSSProperties : undefined
-  return <div ref={layer} className="calculator-layer" style={style} data-default={!position || undefined}
+  return <div ref={layer} className="calculator-layer" style={style} data-default={!position || undefined} data-mode={state.mode}
     data-panel-side={position && position.y < 0.5 ? 'below' : 'above'} onKeyDown={event => {
       if (event.key === 'Escape' && open) { event.preventDefault(); closePanel() }
     }}>
@@ -166,6 +205,19 @@ export function CalculatorWidget() {
 }
 
 function CalculatorPanel({ id, state, close }: { id: string; state: CalculatorState; close: () => void }) {
+  const { mode, switchMode, sheet, selectedCell, selectCell, changeCell } = state
+  return <aside id={id} className="card calculator-panel" aria-label="계산기">
+    <div className="calculator-heading"><h2>계산기</h2><button className="icon-btn" aria-label="계산기 닫기" type="button" onClick={close}><X size={17} aria-hidden="true" /></button></div>
+    <div className="calculator-modes" role="group" aria-label="계산기 모드">
+      <button type="button" aria-pressed={mode === 'basic'} onClick={() => switchMode('basic')}>일반 계산기</button>
+      <button type="button" aria-pressed={mode === 'sheet'} onClick={() => switchMode('sheet')}>미니 엑셀</button>
+    </div>
+    {mode === 'basic' ? <BasicCalculator state={state} /> :
+      <MiniSheet entries={sheet} selected={selectedCell} select={selectCell} change={changeCell} />}
+  </aside>
+}
+
+function BasicCalculator({ state }: { state: CalculatorState }) {
   const { expression, output, error, change, evaluate } = state
 
   function press(key: string) {
@@ -176,18 +228,20 @@ function CalculatorPanel({ id, state, close }: { id: string; state: CalculatorSt
     else change(expression + key)
   }
 
-  return <aside id={id} className="card calculator-panel" aria-label="계산기">
-    <div className="calculator-heading"><h2>계산기</h2><button className="icon-btn" aria-label="계산기 닫기" type="button" onClick={close}><X size={17} aria-hidden="true" /></button></div>
+  return <>
     <input type="text" inputMode="decimal" autoComplete="off" spellCheck={false} maxLength={120} aria-label="수식" placeholder="0"
       value={expression} onChange={event => change(event.target.value)} onKeyDown={event => {
         if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); evaluate() }
       }} />
-    <output className={error ? 'calculator-error' : undefined} aria-label="계산 결과">{output}</output>
+    <div className="calculator-result">
+      <output className={error ? 'calculator-error' : undefined} aria-label="계산 결과">{output}</output>
+      <CopyResult key={output} value={error ? '' : output} />
+    </div>
     <div className="calculator-keys">
       {keys.map(key => <button type="button" key={key} onClick={() => press(key)} data-equals={key === '=' || undefined}
         aria-label={key === 'C' ? '모두 지우기' : key === '⌫' ? '한 글자 지우기' : undefined}>
         {key === '⌫' ? <Delete size={17} aria-hidden="true" /> : key}
       </button>)}
     </div>
-  </aside>
+  </>
 }

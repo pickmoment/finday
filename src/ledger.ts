@@ -203,6 +203,10 @@ function validateEntry(e: unknown): asserts e is Entry {
       if (e.reason !== undefined) text(e.reason, '판단 이유')
       if (e.plan !== undefined) validatePlan(e.plan)
       break
+    case 'deleteInvestment':
+      shape('positionId')
+      text(e.positionId, '삭제할 투자 노트')
+      break
     case 'archive':
       shape('accountId')
       text(e.accountId, '계좌')
@@ -355,6 +359,7 @@ function projectUnits(entries:Entry[]) {
   const index = new Map<string, number>()
   const archived = new Set<string>()
   const reversed = new Set<string>()
+  const deletedInvestments = new Set<string>()
   const revisions = new Map<string, Map<Currency,number>>()
   function register(c:Currency,rate:number|undefined,at:number) {
     if(c!=='KRW' && !rates.has(c)) {
@@ -437,6 +442,7 @@ function projectUnits(entries:Entry[]) {
     check((event.investmentEditedAt ?? event.recordedAt) <= edit.recordedAt, '수정 시각을 확인해 주세요.')
     const position = positions.get(event.type === 'open' ? event.id : event.positionId)
     check(position && !archived.has(position.accountId), '보관된 계좌의 기록은 수정할 수 없어요.')
+    check(!deletedInvestments.has(position.id), '삭제된 투자 노트는 수정할 수 없어요.')
     const primary = units(position.accountId)
     const currency = position.currency ?? primary.from
     const convert = (value: number) => relabelAmount(value, currency, position.currency ?? primary.to)
@@ -506,6 +512,14 @@ function projectUnits(entries:Entry[]) {
       journal.push(e)
       continue
     }
+    if(e.type==='deleteInvestment') {
+      const position = positions.get(e.positionId)
+      check(position && !deletedInvestments.has(e.positionId), '삭제할 투자 노트를 찾을 수 없어요.')
+      check(e.at >= position.at && e.recordedAt >= position.recordedAt, '삭제 시각을 확인해 주세요.')
+      deletedInvestments.add(e.positionId)
+      journal.push(e)
+      continue
+    }
     if(e.type==='addCurrency') {
       addBalance(e.accountId,e,e.recordedAt)
       journal.push(e)
@@ -539,6 +553,7 @@ function projectUnits(entries:Entry[]) {
       track(e)
     }
     const position=e.type==='open'?e:'positionId' in e?positions.get(e.positionId):undefined
+    if ('positionId' in e) check(!deletedInvestments.has(e.positionId), '삭제된 투자 노트에 기록할 수 없어요.')
     if(e.type==='open' || e.type==='buy' || e.type==='sell') {
       check(position,'진행 중인 투자 노트를 찾을 수 없어요.')
       const {from}=units(position.accountId)
@@ -617,14 +632,14 @@ function projectUnits(entries:Entry[]) {
     }
     return item
   }
-  return {rates,journal,revisions}
+  return {rates,journal,revisions,deletedInvestments}
 }
 
 /** Rebuild balances and holdings from the append-only log. Inputs are never mutated. */
 export function replay(entries: unknown): Book {
   check(Array.isArray(entries), '거래 기록은 목록 형식이어야 해요.')
   for(const e of entries) validateEntry(e)
-  const {rates,journal,revisions}=projectUnits(entries)
+  const {rates,journal,revisions,deletedInvestments}=projectUnits(entries)
   const accounts = new Map<string, Account>()
   const positions = new Map<string, Position>()
   const movements: Movement[] = []
@@ -635,6 +650,7 @@ export function replay(entries: unknown): Book {
   const lastAt = new Map<string, number>()
   const corrections = new Map<string, Movement>()
   const lastRevision = new Map<string,number>()
+  const removedEntries = new Set<string>()
 
   function accountFor(id: string, event?: Entry) {
     const account = accounts.get(id)
@@ -671,6 +687,10 @@ export function replay(entries: unknown): Book {
   for (const e of journal) {
     check(!ids.has(e.id), '이미 저장된 기록이에요.')
     ids.add(e.id)
+    if (('positionId' in e && deletedInvestments.has(e.positionId)) || (e.type === 'editInvestment' && removedEntries.has(e.ref))) {
+      removedEntries.add(e.id)
+      continue
+    }
     switch (e.type) {
       case 'account': {
         const currency=e.currency??'KRW'
@@ -736,14 +756,20 @@ export function replay(entries: unknown): Book {
         break
       }
       case 'open': {
-        const account = accountFor(e.accountId, e)
+        const removed = deletedInvestments.has(e.id)
+        const account = accountFor(e.accountId, removed ? undefined : e)
         check(account.kind === 'broker', '증권 계좌에만 종목을 등록할 수 있어요.')
         const currency=e.currency??account.currency
         const key = keyFor(e.code, e.name, currency)
+        // Earlier quotes may still be shared with another note for the same security.
+        instruments.add(key)
+        if (removed) {
+          removedEntries.add(e.id)
+          break
+        }
         const keys = active.get(account.id)!
         check(!keys.has(key), '이 계좌에 이미 등록된 종목이에요. 기존 노트에서 매수해 주세요.')
         keys.add(key)
-        instruments.add(key)
         const cost = safe(tradeGross(e) + e.fee)
         const plan = setPlan(e.plan, e.mode)
         if (e.mode === 'buy') {
@@ -798,5 +824,16 @@ export function replay(entries: unknown): Book {
     toKrw(p.realized,p.currency,rates)
     if(p.plan.stop) toKrw(shareAmount(p.plan.stop,p.qty),p.currency,rates)
   }
-  return { accounts: [...accounts.values()], positions: [...positions.values()], movements, quotes, rates, journal }
+  let visibleJournal = journal
+  if (removedEntries.size) {
+    const keys = new Set([...positions.values()].map(position => position.key))
+    for (const key of quotes.keys()) if (!keys.has(key)) quotes.delete(key)
+    visibleJournal = journal.flatMap<JournalEntry>(event => {
+      if (removedEntries.has(event.id)) return []
+      if (event.type !== 'quotes') return [event]
+      const retained = event.quotes.filter(quote => keys.has(quote.key))
+      return retained.length ? [{ ...event, quotes: retained }] : []
+    })
+  }
+  return { accounts: [...accounts.values()], positions: [...positions.values()], movements, quotes, rates, journal: visibleJournal }
 }
