@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Archive, ArrowDownLeft, ArrowLeftRight, ArrowRight, ArrowUpRight, Check, ChevronRight, CirclePlus, Eye, EyeOff, History, Landmark, Pencil, Plus, RefreshCw, SlidersHorizontal, Table2, TrendingUp, Undo2, Wallet } from 'lucide-react'
 import type { Account, AccountRoute, Action, Book, Commit, Currency, Movement, OpeningBalance } from './types'
 import { accountCash, convertMoney, currencyNames, inputAmount, parseAmount, relabelAmount, scale, toKrw, unit } from './money'
-import { resolveRate } from './exchangeRates'
+import { resolveRate, supportsAutomaticRate } from './exchangeRates'
 import { quantityDigits, shareAmount } from './quantity'
 import { dateTime, isPrivate, maskedAccountNumber, Modal, signed, won } from './ui'
 import { AccountSummary } from './AccountSummary'
@@ -234,8 +234,8 @@ function readAmount(value: string, currency: Currency, allowZero = false) {
 }
 
 function RateField({ currency, value, change }: { currency: Currency; value: string; change: (v: string) => void }) {
-  const automatic = currency === 'USD'
-  return <label className="field">기준 환율 · 1 {currency}당 원화{automatic && ' (선택)'}<input type="number" inputMode="decimal" min="0.000001" step="0.000001" required={!automatic} value={value} placeholder={automatic ? '비워 두면 최신 기준 환율 적용' : '원화 환율 입력'} onChange={e => change(e.target.value)} /><small>{automatic && '비워 두면 저장할 때 Frankfurter에서 최신 달러 기준 환율을 가져와요. '}같은 통화의 모든 계좌와 종목 평가, 새 거래의 결제액 계산에 적용돼요. 이미 저장한 결제액은 유지돼요.</small></label>
+  const automatic = supportsAutomaticRate(currency)
+  return <label className="field">기준 환율 · 1 {currency}당 원화{automatic && ' (선택)'}<input type="number" inputMode="decimal" min="0.000001" step="0.000001" required={!automatic} value={value} placeholder={automatic ? '비워 두면 최신 기준 환율 적용' : '원화 환율 입력'} onChange={e => change(e.target.value)} /><small>{automatic && '비워 두면 저장할 때 Frankfurter에서 최신 기준 환율을 가져와요. '}같은 통화의 모든 계좌와 종목 평가, 새 거래의 결제액 계산에 적용돼요. 이미 저장한 결제액은 유지돼요.</small></label>
 }
 
 type BalanceDraft = { currency: Currency; cash: string; rate: string }

@@ -3,12 +3,16 @@ import { Plus, PencilLine, Search, ChevronRight, ArrowDownRight, ArrowUpRight, C
 import type { Book, InvestmentRoute, Position } from './types'
 import { threshold } from './ledger'
 import { won, fmt, fmtQty, signed, pct, dateKey, dateTime, moneyDigits } from './ui'
-import { valuation } from './money'
+import { toKrw, valuation } from './money'
 import { shareAmount } from './quantity'
+import { AccountFilter, useAccountFilter } from './AccountFilter'
+import { ListSort } from './ListSort'
 import './today.css'
 
 const labels = {stop:'손절 도달',goal:'익절 도달',inside:'범위 내',missing:'시세 미입력',stale:'시세 확인',unplanned:'계획 미작성'}
 const order = ['stop','goal','missing','stale','unplanned','inside']
+const holdingSorts = { review: '검토 우선순', name: '종목명순', value: '평가액 높은 순', returnHigh: '수익률 높은 순', returnLow: '수익률 낮은 순' }
+type HoldingSort = keyof typeof holdingSorts
 type Props = {book:Book;open:(r:InvestmentRoute)=>void;editQuotes:()=>void; addAccount:()=>void;goAccounts:()=>void;goAnalytics:()=>void; now:number; demo:boolean}
 
 function Band({p,price}:{p:Position;price?:number}){
@@ -38,15 +42,37 @@ function summarize(book:Book,now:number){
   return {...valuation(book),stale,held,items}
 }
 
+function sortHoldings(holdings: ReturnType<typeof summarize>['held'], sort: HoldingSort, rates: Book['rates']) {
+  if (sort === 'review') return holdings
+  if (sort === 'name') return [...holdings].sort((left, right) => left.p.name.localeCompare(right.p.name, 'ko-KR'))
+
+  const ranked = holdings.map(holding => {
+    const { p, q } = holding
+    if (!q) return { holding, score: undefined }
+    const amount = shareAmount(q.price, p.qty)
+    if (sort === 'value') return { holding, score: toKrw(amount, p.currency, rates) }
+    const direction = sort === 'returnLow' ? -1 : 1
+    return { holding, score: p.cost ? direction * (amount / p.cost - 1) : undefined }
+  })
+  return ranked.sort((left, right) => {
+    if (left.score === undefined) return right.score === undefined ? 0 : 1
+    if (right.score === undefined) return -1
+    return right.score - left.score
+  }).map(({ holding }) => holding)
+}
+
 export function Today({book,open,editQuotes,addAccount,goAccounts,goAnalytics,now,demo}:Props){
   const [filter,pick]=useState('all')
+  const [sort,setSort]=useState<HoldingSort>('review')
+  const brokerAccounts=book.accounts.filter(a=>!a.archived && a.kind==='broker')
+  const accountFilter=useAccountFilter(brokerAccounts)
   const {items,held,cash,total,gain,basis,value,missing,stale}=summarize(book,now)
   const investRatio=total?value/total:0
   const [expanded,setExpanded]=useState(false)
   const openNote=(p:Position)=>open({mode:'detail',id:p.id})
   const hasAccount=book.accounts.some(a=>!a.archived)
   const foreign=[...new Set([...book.accounts.filter(a=>!a.archived).flatMap(a=>[...a.balances.keys()]),...held.map(({p})=>p.currency)].filter(c=>c!=='KRW'))]
-  const broker=book.accounts.some(a=>!a.archived && a.kind==='broker')
+  const broker=brokerAccounts.length>0
   const issues=items.filter(x=>!x.q || x.state==='stale')
   const notices:{label:string;text:string;icon:typeof Bell;tone:string;click:()=>void}[]=[]
   for (const {p,state,q} of held){
@@ -65,9 +91,10 @@ export function Today({book,open,editQuotes,addAccount,goAccounts,goAnalytics,no
     if(due) notices.push({label:'계획 검토',text:p.name+' · '+p.plan.review,tone:'plan',icon:CalendarDays,click})
     if(state==='unplanned' && p.qty) notices.push({label:'기준 설정',text:p.name,tone:'warn',icon:PencilLine,click})
   }
-  const visible=held.filter(x=>filter==='all' || (filter==='check'?['missing','stale','unplanned'].includes(x.state):filter===x.state))
-  const filters=[['all','전체',held.length] as const,...(['stop','goal','inside'] as const).map(k=>[k,labels[k],held.filter(x=>x.state===k).length] as const)]
-  const check=held.filter(x=>['missing','stale','unplanned'].includes(x.state)).length
+  const accountHoldings=held.filter(({p})=>accountFilter.matches(p.accountId))
+  const visible=sortHoldings(accountHoldings.filter(x=>filter==='all' || (filter==='check'?['missing','stale','unplanned'].includes(x.state):filter===x.state)),sort,book.rates)
+  const filters=[['all','전체',accountHoldings.length] as const,...(['stop','goal','inside'] as const).map(k=>[k,labels[k],accountHoldings.filter(x=>x.state===k).length] as const)]
+  const check=accountHoldings.filter(x=>['missing','stale','unplanned'].includes(x.state)).length
   const latest=items.reduce((ts,{q})=>Math.max(ts,q?.at||0),0)
   return <>
     <div className="page-head today-head">
@@ -117,14 +144,18 @@ export function Today({book,open,editQuotes,addAccount,goAccounts,goAnalytics,no
           </div>
         </section>
       </div>
-      <div className="holding-head split"><h2>보유 종목 <span>{held.length}</span></h2>
+      <div className="holding-head"><h2>보유 종목 <span>{accountHoldings.length}</span></h2>
+        {broker && <div className="list-controls">
+          {held.length>0 && <ListSort label="보유 종목 정렬" options={holdingSorts} value={sort} onChange={setSort} />}
+          <AccountFilter filter={accountFilter} />
+        </div>}
         {held.length>0 && <div className="tabs" role="group" aria-label="보유 상태 필터">
-          {filters.map(([key,label,count])=><button key={key} className={filter===key?'active':''} onClick={()=>pick(key)}>{label} <span>{count}</span></button>)}
-          {(check>0 || filter==='check') && <button className={filter==='check'?'active':''} onClick={()=>pick('check')}>확인 필요 {check}</button>}
+          {filters.map(([key,label,count])=><button key={key} className={filter===key?'active':''} aria-pressed={filter===key} onClick={()=>pick(key)}>{label} <span>{count}</span></button>)}
+          {(check>0 || filter==='check') && <button className={filter==='check'?'active':''} aria-pressed={filter==='check'} onClick={()=>pick('check')}>확인 필요 {check}</button>}
         </div>}
       </div>
       <section className="card holdings">
-        {held.length>0 && <div className="hold-row hold-labels"><span>종목 / 수량</span><span>현재가 / 평단가</span><span>평가손익 / 수익률</span><span>손절가 — 익절가</span><span>검토 상태</span><span/></div>}
+        {visible.length>0 && <div className="hold-row hold-labels"><span>종목 / 수량</span><span>현재가 / 평단가</span><span>평가손익 / 수익률</span><span>손절가 — 익절가</span><span>검토 상태</span><span/></div>}
         {visible.map(({p,q,state})=>{
           const diff=q?shareAmount(q.price,p.qty)-p.cost:0
           return <button key={p.id} className={'hold-row '+state} onClick={()=>openNote(p)}>
@@ -135,8 +166,10 @@ export function Today({book,open,editQuotes,addAccount,goAccounts,goAnalytics,no
             <Band p={p} price={q?.price}/><span className="state-pill">{labels[state]}</span><ChevronRight size={17}/>
           </button>
         })}
-        {!visible.length && <div className="first-use compact"><BookOpen size={25}/>{held.length?'해당 상태의 종목이 없어요.':'아직 보유 종목이 없어요.'}
-          {held.length?<button className="btn small" onClick={()=>pick('all')}>전체 보기</button>:
+        {!visible.length && <div className="first-use compact"><BookOpen size={25}/>
+          {accountHoldings.length?'해당 상태의 종목이 없어요.':held.length?'선택한 계좌에 보유 종목이 없어요.':'아직 보유 종목이 없어요.'}
+          {accountHoldings.length?<button className="btn small" onClick={()=>pick('all')}>상태 필터 해제</button>:
+            held.length?<button className="btn small" onClick={accountFilter.clear}>전체 계좌 보기</button>:
             <button className="btn small" onClick={broker?()=>open({mode:'existing'}):addAccount}>{broker?'기존 보유 종목 등록':'증권 계좌 추가'}</button>}</div>}
       </section>
       <div className="split below-list"><small>{latest? (items.every(i=>i.q?.source==='demo')?'가상 종목과 예시 시세': '최근 시세 '+dateTime(latest))+' · 종목별 시각과 출처는 상세에서 확인하세요.':demo?'예시 장부':'계좌와 투자 노트는 이 브라우저에 저장됩니다.'}</small>

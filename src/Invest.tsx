@@ -8,14 +8,18 @@ import { keyFor, soldCost, threshold } from './ledger'
 import { convertMoney, currencyNames, inputAmount, parseAmount, scale, unit } from './money'
 import { addQuantity, inputQuantity, parseQuantity, quantityDigits, shareAmount } from './quantity'
 import { isForeignTicker, isStockCode, normalizeStockCode } from './stockCode'
-import { resolveRate } from './exchangeRates'
+import { resolveRate, supportsAutomaticRate } from './exchangeRates'
 import type { Account, Action, Book, Commit, Currency, Entry, InvestmentRoute, JournalEntry, Plan, Position, Quote, Stage } from './types'
 import { dateTime, fmtQty, Modal, pct, signed, won } from './ui'
+import { AccountFilter, useAccountFilter } from './AccountFilter'
 import { BrokerAccountPicker } from './BrokerAccountPicker'
+import { ListSort } from './ListSort'
 import { StockSearch } from './StockSearch'
 import './invest.css'
 
 type NoteFilter = 'all' | Position['status']
+const noteSorts = { latest: '최근 기록순', oldest: '오래된 기록순', name: '종목명순', account: '계좌명순' }
+type NoteSort = keyof typeof noteSorts
 
 const noteFilters: { key: NoteFilter; label: string }[] = [
   { key: 'all', label: '전체' },
@@ -71,15 +75,29 @@ function matchesNote(position: Position, accountName: string, query: string) {
 
 export function NotesPage({ book, open }: { book: Book; open: (route: InvestmentRoute) => void }) {
   const [filter, setFilter] = useState<NoteFilter>('all')
+  const [sort, setSort] = useState<NoteSort>('latest')
   const [query, setQuery] = useState('')
   const search = useRef<HTMLInputElement>(null)
   const term = query.trim().toLocaleLowerCase('ko-KR')
+  const noteAccountIds = new Set(book.positions.map(position => position.accountId))
+  const accountFilter = useAccountFilter(book.accounts.filter(account => account.kind === 'broker' && (!account.archived || noteAccountIds.has(account.id))))
   const accounts = new Map(book.accounts.map((account) => [account.id, account.name]))
-  const counts: Record<NoteFilter, number> = { all: book.positions.length, open: 0, watch: 0, closed: 0 }
-  for (const position of book.positions) counts[position.status] += 1
-  const notes = book.positions
+  const accountNotes = book.positions.filter(position => accountFilter.matches(position.accountId))
+  const counts: Record<NoteFilter, number> = { all: accountNotes.length, open: 0, watch: 0, closed: 0 }
+  for (const position of accountNotes) counts[position.status] += 1
+  const emptyAccounts = book.positions.length > 0 && accountNotes.length === 0
+  const notes = accountNotes
     .filter((position) => (filter === 'all' || filter === position.status) && matchesNote(position, accounts.get(position.accountId) ?? '', term))
-    .sort((left, right) => latestAt(right) - latestAt(left))
+    .sort((left, right) => {
+      if (sort === 'oldest') return latestAt(left) - latestAt(right)
+      if (sort === 'name') return left.name.localeCompare(right.name, 'ko-KR')
+      if (sort === 'account') {
+        const leftName = accounts.get(left.accountId) ?? ''
+        const rightName = accounts.get(right.accountId) ?? ''
+        return leftName.localeCompare(rightName, 'ko-KR') || latestAt(right) - latestAt(left)
+      }
+      return latestAt(right) - latestAt(left)
+    })
 
   return <section aria-labelledby="investment-notes-title">
     <div className="page-head">
@@ -97,18 +115,32 @@ export function NotesPage({ book, open }: { book: Book; open: (route: Investment
           {label} <small>{counts[key]}</small>
         </button>)}
       </div>
-      <div className="invest-search" role="search">
-        <Search size={16} aria-hidden="true" />
-        <input ref={search} type="search" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="투자 노트 검색" placeholder="종목명, 코드, 메모 검색" />
-        {query && <button type="button" aria-label="검색어 지우기" onClick={() => { setQuery(''); search.current?.focus() }}><X size={15} aria-hidden="true" /></button>}
+      <div className="invest-list-tools">
+        <div className="invest-search" role="search">
+          <Search size={16} aria-hidden="true" />
+          <input ref={search} type="search" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="투자 노트 검색" placeholder="종목명·코드·메모" />
+          {query && <button type="button" aria-label="검색어 지우기" onClick={() => { setQuery(''); search.current?.focus() }}><X size={15} aria-hidden="true" /></button>}
+        </div>
+        {(book.positions.length > 0 || accountFilter.accounts.length > 0) && <div className="list-controls">
+          {book.positions.length > 0 && <ListSort label="투자 노트 정렬" options={noteSorts} value={sort} onChange={setSort} />}
+          <AccountFilter filter={accountFilter} />
+        </div>}
       </div>
     </div>
     <div className="invest-notes">
       {notes.length === 0 && <div className="invest-empty">
-        <span className="invest-empty-icon">{term ? <Search size={22} aria-hidden="true" /> : <BookOpen size={22} aria-hidden="true" />}</span>
-        <h3>{term ? '검색 결과가 없어요' : book.positions.length ? '이 상태의 투자 노트가 없어요' : '아직 투자 노트가 없어요'}</h3>
-        <p>{term ? '종목명이나 기록에 들어 있는 다른 단어로 검색해 보세요.' : book.positions.length ? '전체 노트에서 보유 종목과 매수 계획을 확인할 수 있어요.' : '기존 보유분을 등록하거나 다음 매수 계획을 적어보세요.'}</p>
-        {!book.positions.length && !term && <button className="btn" onClick={() => open({ mode: 'existing' })}>기존 보유분 등록</button>}
+        <span className="invest-empty-icon">{term && !emptyAccounts ? <Search size={22} aria-hidden="true" /> : <BookOpen size={22} aria-hidden="true" />}</span>
+        {emptyAccounts ? <>
+          <h3>선택한 계좌에 투자 노트가 없어요</h3>
+          <button className="btn small" onClick={accountFilter.clear}>전체 계좌 보기</button>
+        </> : <>
+          <h3>{term ? '검색 결과가 없어요' : accountNotes.length ? '이 상태의 투자 노트가 없어요' : '아직 투자 노트가 없어요'}</h3>
+          {term ? <p>검색어를 바꾸거나 필터를 조정해 보세요.</p> : accountNotes.length ?
+            <button className="btn small" onClick={() => setFilter('all')}>상태 필터 해제</button> : <>
+              <p>기존 보유분을 등록하거나 다음 매수 계획을 적어보세요.</p>
+              <button className="btn" onClick={() => open({ mode: 'existing' })}>기존 보유분 등록</button>
+            </>}
+        </>}
       </div>}
       {notes.map((position) => {
         const { plan, currency } = position
@@ -601,7 +633,7 @@ function OpenForm({ mode, book, open, commit, close, addAccount, lastAccountId, 
   const [currencyChoice, setCurrencyChoice] = useState<'account' | 'manual' | 'ticker'>('account')
   const [rate, setRate] = useState('')
   const firstRate = currency !== 'KRW' && !book.rates.has(currency)
-  const autoRate = firstRate && currency === 'USD'
+  const autoRate = firstRate && supportsAutomaticRate(currency)
   const rates = firstRate && rate.trim() ? new Map(book.rates).set(currency,{rate:Number(rate),at:0}) : book.rates
   const watch = kind === 'watch'
   const existing = kind === 'existing'
@@ -712,7 +744,7 @@ function OpenForm({ mode, book, open, commit, close, addAccount, lastAccountId, 
         {Object.entries(currencyNames).map(([code,title])=><option key={code} value={code}>{title} ({code}){account?.balances.has(code as Currency) ? ' · 계좌 통화' : ''}</option>)}
       </select>
     </Field>
-    {firstRate ? <Field label={`기준 환율 · 1 ${currency}당 원화`} optional={autoRate} hint={autoRate ? '비워 두면 저장할 때 Frankfurter에서 최신 달러 기준 환율을 가져와요.' : '같은 통화의 모든 계좌와 종목에 적용돼요. 계좌 화면에서 수정할 수 있어요.'}>
+    {firstRate ? <Field label={`기준 환율 · 1 ${currency}당 원화`} optional={autoRate} hint={autoRate ? '비워 두면 저장할 때 Frankfurter에서 최신 기준 환율을 가져와요.' : '같은 통화의 모든 계좌와 종목에 적용돼요. 계좌 화면에서 수정할 수 있어요.'}>
       <input type="number" inputMode="decimal" required={!autoRate} min="0.000001" step="0.000001" placeholder={autoRate ? '비워 두면 최신 기준 환율 적용' : '원화 환율 입력'} value={rate} onChange={e=>setRate(e.target.value)} />
     </Field> : account && kind === 'new' && currency!==settlement.payment && <p className="invest-subtle">{rateSummary(rates,currency,settlement.payment)} · 계좌에서 환율 수정</p>}
     {currencyChanged && <p className="invest-subtle" role="status">거래 통화가 바뀌어 이전 금액을 지웠어요. {currency} 기준으로 다시 입력해 주세요.</p>}

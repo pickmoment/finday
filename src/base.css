@@ -44,6 +44,11 @@ small,.small-text{font-size:13px}
 .tabs>button{color:var(--muted);font-size:14px;font-weight:580;padding:7px 13px;border-radius:30px;white-space:nowrap}
 .tabs>button:hover{background:#eaf0f0}
 .tabs>button.active{color:white;background:#203f40}
+.list-controls{display:flex;align-items:center;gap:6px}
+.list-sort{position:relative;flex:none}
+.list-sort select{appearance:none;min-height:36px;padding:6px 27px 6px 10px;border-radius:9px;font-size:14px;font-weight:600;cursor:pointer}
+.list-sort select:hover{background:var(--soft)}
+.list-sort svg{position:absolute;inset-inline-end:8px;top:50%;transform:translateY(-50%);pointer-events:none}
 .modal{width:min(500px,94vw);max-height:90dvh;padding:0;border:0;border-radius:23px;box-shadow:0 24px 80px #0828293b;color:var(--ink);overscroll-behavior:contain}
 .modal.wide{width:min(680px,94vw)}
 .modal::backdrop{background:#09232e70;backdrop-filter:blur(3px)}

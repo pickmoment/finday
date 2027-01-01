@@ -47,11 +47,12 @@
 .brief-item.stop,.hold-row.stop{--tone:#265ec0;--tint:#ebf2ff}
 .brief-item.goal,.hold-row.goal{--tone:#c44833;--tint:#ffede9}
 .brief-item.warn,.hold-row.stale,.hold-row.missing,.hold-row.unplanned{--tone:#9a6015;--tint:#fff4df}
-.holding-head{margin:32px 0 15px}
+.holding-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin:28px 0 10px}
+.holding-head h2{margin-inline-end:auto}
 .holding-head h2 span{background:none;color:var(--muted);font-size:18px;min-width:0}
 .tabs span{font-size:13px;margin-left:2px}
 .holdings{overflow:hidden}
-.hold-row{display:grid;width:100%;align-items:center;grid-template-columns:1.25fr .95fr 1fr 1.38fr .69fr 16px;gap:24px;padding:19px 24px;text-align:right;background:white}
+.hold-row{display:grid;width:100%;align-items:center;grid-template-columns:1.25fr .95fr 1fr 1.38fr .69fr 16px;gap:24px;padding:14px 20px;text-align:right;background:white}
 .hold-row+.hold-row{border-top:1px solid #eaf0f0}
 .hold-row>:first-child{text-align:left}
 .hold-row small{display:block;font-size:13px;margin-top:3px;font-weight:480}
@@ -76,9 +77,10 @@
 @media(max-width:740px){
 .overview{grid-template-columns:minmax(0,1fr);gap:14px}.wealth,.briefing{min-height:0}.wealth{padding:20px;border-radius:18px}.donut{width:88px;margin-right:0}.donut b{font-size:16px}.donut span{font-size:11px}.wealth-main{gap:4px}.wealth-label{font-size:14px}.balance{font-size:clamp(23px,7.1vw,32px);margin-block:5px}.wealth-profit{font-size:12px}.wealth-profit strong{margin-left:3px}.wealth-bottom{margin-top:17px;padding-top:12px}.wealth-bottom strong{font-size:16px}.wealth-bottom span{font-size:12px}.wealth-bottom button+button{padding-left:14px}
 .briefing{padding:17px 18px 6px}.briefing h2{font-size:17px}.brief-list{margin-top:4px}.brief-item{min-height:49px;gap:8px;padding:9px 0}.brief-item strong{font-size:14px}.brief-item span{font-size:13px}.brief-item i{width:30px;height:30px}
-.holding-head{flex-direction:column;align-items:flex-start;gap:10px;margin:22px 0 12px}
+.holding-head{gap:6px 8px;margin:20px 0 9px}
+.holding-head .tabs{flex-basis:100%}
 .holding-head .tabs{gap:2px}.holding-head .tabs>button{padding-inline:9px}
-.hold-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"name status" "price profit" "band band";gap:13px 8px;padding:17px 18px}
+.hold-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"name status" "price profit" "band band";gap:10px 8px;padding:13px 16px}
 .hold-labels,.hold-row>svg{display:none}.state-pill{grid-area:status}.symbol-block{grid-area:name;gap:9px}.symbol-block i{width:34px;height:34px;border-radius:11px}.price-block{grid-area:price;text-align:left}.price-block:before{content:'현재가 ';font-size:12px;color:var(--muted)}.return-block{grid-area:profit}
 .hold-row small{font-size:12px;margin-top:2px}.price-band,.range-empty{grid-area:band;margin:0;font-size:12px}.rail{margin-top:3px}.price-band .split span:first-child:before{content:"손절 "}.price-band .split span+span:before{content:"익절 "}
 .today-head .actions{flex-wrap:nowrap}.day-title span{font-size:13px}.day-title{gap:10px}

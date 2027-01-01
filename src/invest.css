@@ -23,7 +23,24 @@
 
 .invest-toolbar {
   flex-wrap: wrap;
-  margin-bottom: 14px;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.invest-list-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.invest-list-tools .invest-search {
+  flex: 1;
+}
+
+.invest-list-tools .list-controls {
+  margin-inline-start: auto;
 }
 
 .invest-filters,
@@ -129,7 +146,7 @@
   align-items: center;
   gap: 20px;
   width: 100%;
-  padding: 20px 22px;
+  padding: 15px 20px;
   text-align: left;
 }
 
@@ -801,8 +818,12 @@
     gap: 9px;
   }
 
-  .invest-search {
+  .invest-list-tools {
     order: -1;
+  }
+
+  .invest-list-tools .invest-search {
+    min-width: min(100%, 104px);
   }
 
   .invest-note {
