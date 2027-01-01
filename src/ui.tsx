@@ -2,6 +2,7 @@ import { useEffect, useRef, useId, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import type { Currency } from './types'
 import { scale } from './money'
+import { quantityDigits } from './quantity'
 import { CalculatorButton, CalculatorPanel } from './Calculator'
 
 let privacy = false
@@ -13,6 +14,8 @@ export function maskedAccountNumber(number: string) {
 }
 const num = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 2})
 export const fmt = (n: number) => privacy ? '••••' : num.format(n)
+const shares = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: quantityDigits })
+export const fmtQty = (n: number) => privacy ? '••••' : Number.isFinite(n) ? shares.format(n) : '—'
 const decimal = new Intl.NumberFormat('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:4})
 export const moneyDigits = (n:number,c:Currency) => privacy ? '••••' : scale(c)===1 ? num.format(n) : decimal.format(n/scale(c))
 export const won = (n: number,c:Currency='KRW') => moneyDigits(n,c)+(c==='KRW'?'원':' '+c)

@@ -1,6 +1,7 @@
 import type { Book, JournalEntry, Position } from './types.ts'
-import { keyFor, soldCost, threshold } from './ledger.ts'
+import { keyFor, soldCost, threshold, tradeGross } from './ledger.ts'
 import { accountCash, toKrw } from './money.ts'
+import { addQuantity, shareAmount } from './quantity.ts'
 
 export type Month = {
   month: number
@@ -67,7 +68,7 @@ export function monthlyAssets(book: Book): Month[] {
         case 'transfer': transferDifference += delta!.flow; break
         case 'open': {
           const currency = e.currency ?? currencies.get(e.accountId)!
-          const cost = e.price * e.qty + e.fee
+          const cost = tradeGross(e) + e.fee
           if (e.settlement !== undefined) settlementDifference += delta!.flow + toKrw(cost, currency, book.rates)
           holdings.set(e.id, { key: keyFor(e.code, e.name, currency), qty: e.qty, cost, currency, realized: 0 })
           if (e.mode === 'existing') initial += toKrw(cost, currency, book.rates)
@@ -75,8 +76,8 @@ export function monthlyAssets(book: Book): Month[] {
         }
         case 'buy': {
           const p = holdings.get(e.positionId)!
-          p.qty += e.qty
-          const cost = e.price * e.qty + e.fee
+          p.qty = addQuantity(p.qty, e.qty)
+          const cost = tradeGross(e) + e.fee
           p.cost += cost
           if (e.settlement !== undefined) settlementDifference += delta!.flow + toKrw(cost, p.currency, book.rates)
           break
@@ -84,10 +85,10 @@ export function monthlyAssets(book: Book): Month[] {
         case 'sell': {
           const p = holdings.get(e.positionId)!
           const basis = soldCost(p, e.qty, e.saleCurrency)
-          p.qty -= e.qty
+          p.qty = addQuantity(p.qty, -e.qty)
           p.cost -= basis
           const before = toKrw(p.realized, p.currency, book.rates)
-          const proceeds = e.price * e.qty - e.fee
+          const proceeds = tradeGross(e) - e.fee
           p.realized += proceeds - basis
           if (e.settlement !== undefined) settlementDifference += delta!.flow - toKrw(proceeds, p.currency, book.rates)
           realized += toKrw(p.realized, p.currency, book.rates) - before
@@ -105,7 +106,7 @@ export function monthlyAssets(book: Book): Month[] {
         missing++
         excluded += basis
       } else {
-        const market = toKrw(price * p.qty, p.currency, book.rates)
+        const market = toKrw(shareAmount(price, p.qty), p.currency, book.rates)
         total += market
         unrealized += market - basis
       }
@@ -170,7 +171,8 @@ export function performance(book: Book, now = Date.now()) {
     const quote = book.quotes.get(p.key)
     if (!quote) { missing++; continue }
     if (threshold(p, quote, now) === 'stale') stale++
-    const market = toKrw(quote.price * p.qty, p.currency, book.rates)
+    const marketAmount = shareAmount(quote.price, p.qty)
+    const market = toKrw(marketAmount, p.currency, book.rates)
     const basis = toKrw(p.cost, p.currency, book.rates)
     value += market
     cost += basis
@@ -178,7 +180,7 @@ export function performance(book: Book, now = Date.now()) {
     const instrument = instruments.get(p.key) ?? { name: p.name, value: 0 }
     instrument.value += market
     instruments.set(p.key, instrument)
-    if (p.plan.stop) risks.push({ position: p, downside: toKrw(Math.max(0, quote.price - p.plan.stop) * p.qty, p.currency, book.rates) })
+    if (p.plan.stop) risks.push({ position: p, downside: toKrw(Math.max(0, marketAmount - shareAmount(p.plan.stop, p.qty)), p.currency, book.rates) })
   }
   const total = book.accounts.reduce((sum, a) => sum + accountCash(a, book.rates), value)
   const largest = value ? [...instruments.values()].sort((a, b) => b.value - a.value)[0] : undefined

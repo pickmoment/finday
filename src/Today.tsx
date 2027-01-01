@@ -2,8 +2,9 @@ import {useState} from 'react'
 import { Plus, PencilLine, Search, ChevronRight, ArrowDownRight, ArrowUpRight, Clock3, CircleCheck, CalendarDays, Wallet, ChartNoAxesCombined, Layers, CircleAlert, Bell, BookOpen, ArrowRight } from 'lucide-react'
 import type { Book, InvestmentRoute, Position } from './types'
 import { threshold } from './ledger'
-import { won, fmt, signed, pct, dateKey, dateTime, moneyDigits } from './ui'
+import { won, fmt, fmtQty, signed, pct, dateKey, dateTime, moneyDigits } from './ui'
 import { valuation } from './money'
+import { shareAmount } from './quantity'
 import './today.css'
 
 const labels = {stop:'손절 도달',goal:'익절 도달',inside:'범위 내',missing:'시세 미입력',stale:'시세 확인',unplanned:'계획 미작성'}
@@ -51,7 +52,7 @@ export function Today({book,open,editQuotes,addAccount,goAccounts,goAnalytics,no
   for (const {p,state,q} of held){
     if(state!=='stop' && state!=='goal') continue
     const done=p.events.at(-1)?.type==='hold' && p.events.at(-1)!.recordedAt>=q!.at
-    notices.push({label:labels[state],text:p.name+' · '+(p.cost?pct(q!.price*p.qty/p.cost-1):won(q!.price,p.currency))+(done?' · 확인함':''),icon:state==='goal'?ArrowUpRight:ArrowDownRight,tone:state,click:()=>openNote(p)})
+    notices.push({label:labels[state],text:p.name+' · '+(p.cost?pct(shareAmount(q!.price,p.qty)/p.cost-1):won(q!.price,p.currency))+(done?' · 확인함':''),icon:state==='goal'?ArrowUpRight:ArrowDownRight,tone:state,click:()=>openNote(p)})
   }
   if(issues.length) notices.push({label:'시세 확인',text:issues.length+'개 종목 갱신 필요',icon:Clock3,tone:'warn',click:editQuotes})
   for (const {p,stages,near,due,state} of items){
@@ -125,10 +126,10 @@ export function Today({book,open,editQuotes,addAccount,goAccounts,goAnalytics,no
       <section className="card holdings">
         {held.length>0 && <div className="hold-row hold-labels"><span>종목 / 수량</span><span>현재가 / 평단가</span><span>평가손익 / 수익률</span><span>손절가 — 익절가</span><span>검토 상태</span><span/></div>}
         {visible.map(({p,q,state})=>{
-          const diff=q?q.price*p.qty-p.cost:0
+          const diff=q?shareAmount(q.price,p.qty)-p.cost:0
           return <button key={p.id} className={'hold-row '+state} onClick={()=>openNote(p)}>
             <span className="symbol-block"><i data-tone={p.name.codePointAt(0)!%5}>{Array.from(p.name)[0]}</i>
-              <span><strong>{p.name}</strong><small>{fmt(p.qty)}주 · {book.accounts.find(a=>a.id===p.accountId)?.name}</small></span></span>
+              <span><strong>{p.name}</strong><small>{fmtQty(p.qty)}주 · {book.accounts.find(a=>a.id===p.accountId)?.name}</small></span></span>
             <span className="price-block"><strong>{q?won(q.price,p.currency):'—'}</strong><small>평단 {won(p.avg,p.currency)}</small></span>
             <span className={'return-block '+(diff<0?'negative':diff>0?'positive':'')}><strong>{q?signed(diff,p.currency):'—'}</strong><small>{q && p.cost?pct(diff/p.cost):'—'}</small></span>
             <Band p={p} price={q?.price}/><span className="state-pill">{labels[state]}</span><ChevronRight size={17}/>

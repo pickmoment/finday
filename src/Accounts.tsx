@@ -3,6 +3,7 @@ import { Archive, ArrowDownLeft, ArrowLeftRight, ArrowRight, ArrowUpRight, Check
 import type { Account, AccountRoute, Action, Book, Commit, Currency, Movement, OpeningBalance } from './types'
 import { accountCash, convertMoney, currencyNames, inputAmount, parseAmount, relabelAmount, scale, toKrw, unit } from './money'
 import { resolveRate } from './exchangeRates'
+import { quantityDigits, shareAmount } from './quantity'
 import { dateTime, isPrivate, maskedAccountNumber, Modal, signed, won } from './ui'
 import { AccountSummary } from './AccountSummary'
 import './accounts.css'
@@ -35,7 +36,7 @@ function holdings(book: Book, account: Account) {
   for (const position of positions) {
     const quote = book.quotes.get(position.key)
     if (quote) {
-      const marketValue = quote.price * position.qty
+      const marketValue = shareAmount(quote.price, position.qty)
       value += convertMoney(marketValue, position.currency, unit, book.rates)
       valueKrw += toKrw(marketValue, position.currency, book.rates)
     }
@@ -170,7 +171,7 @@ export function AccountsPage({ book, open, invest, summary }: AccountsPageProps)
         {current.balances.size < allCurrencies.length && <button className="btn small" onClick={() => open({ mode: 'addCurrency', id: current.id })}><Plus size={15} /> 통화 추가</button>}
         <button className="btn small" onClick={() => open({ mode: 'adjust', id: current.id })}><SlidersHorizontal size={14} /> 잔액 조정</button>
       </div>}
-      {portfolio.positions.length > 0 && <div className="acc-holdings"><h3>보유 종목</h3><div>{portfolio.positions.map(p => <button key={p.id} onClick={() => invest(p.id)}>{p.name} <small>{p.currency} · {p.qty.toLocaleString('ko-KR')}주</small><ChevronRight size={12} /></button>)}</div></div>}
+      {portfolio.positions.length > 0 && <div className="acc-holdings"><h3>보유 종목</h3><div>{portfolio.positions.map(p => <button key={p.id} onClick={() => invest(p.id)}>{p.name} <small>{p.currency} · {p.qty.toLocaleString('ko-KR', { maximumFractionDigits: quantityDigits })}주</small><ChevronRight size={12} /></button>)}</div></div>}
       <HistoryList book={book} account={current} open={open} />
       </section>
     </div>}

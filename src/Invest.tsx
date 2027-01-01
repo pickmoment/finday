@@ -6,9 +6,10 @@ import {
 } from 'lucide-react'
 import { keyFor, soldCost, threshold } from './ledger'
 import { convertMoney, currencyNames, inputAmount, parseAmount, scale, unit } from './money'
+import { addQuantity, inputQuantity, parseQuantity, quantityDigits, shareAmount } from './quantity'
 import { resolveRate } from './exchangeRates'
 import type { Account, Action, Book, Commit, Currency, Entry, InvestmentRoute, JournalEntry, Plan, Position, Quote, Stage } from './types'
-import { dateTime, fmt, Modal, pct, signed, won } from './ui'
+import { dateTime, fmtQty, Modal, pct, signed, won } from './ui'
 import { BrokerAccountPicker } from './BrokerAccountPicker'
 import { StockSearch } from './StockSearch'
 import './invest.css'
@@ -124,7 +125,7 @@ export function NotesPage({ book, open }: { book: Book; open: (route: Investment
             <span className="invest-note-meta">
               {hasLevels(plan) ? <><span>손절 <b>{won(plan.stop, currency)}</b></span><span>익절 <b>{won(plan.goal, currency)}</b></span></> :
                 position.status === 'open' && threshold(position, book.quotes.get(position.key)) !== 'unplanned' && <span>계획 미작성</span>}
-              {position.status === 'open' && <span>보유 <b>{fmt(position.qty)}주</b></span>}
+              {position.status === 'open' && <span>보유 <b>{fmtQty(position.qty)}주</b></span>}
               {position.status === 'closed' && <span>실현손익 <b className={signClass(position.realized)}>{signed(position.realized, currency)}</b></span>}
               {position.status !== 'closed' && plan.review && <span>검토일 <b>{reformatDate(plan.review)}</b></span>}
             </span>
@@ -168,10 +169,10 @@ function InvestmentHistory({ position, accountCurrency, edit }: { position: Posi
         entries.push({ entry, title: remainingQty ? '추가 매수' : '첫 매수', memo: entry.reason, info: tradeDescription(entry, currency),
           changes: entry.plan ? <PlanChanges previous={priorPlan} current={entry.plan} currency={currency} /> : undefined })
         if (entry.plan) priorPlan = entry.plan
-        remainingQty += entry.qty
+        remainingQty = addQuantity(remainingQty, entry.qty)
         break
       case 'sell':
-        remainingQty -= entry.qty
+        remainingQty = addQuantity(remainingQty, -entry.qty)
         entries.push({ entry, title: remainingQty ? '부분 매도' : '전량 매도', memo: entry.reason, info: tradeDescription(entry, currency) })
         break
       case 'hold':
@@ -217,7 +218,7 @@ function PlanChanges({ previous, current, currency }: { previous: Plan | undefin
 }
 
 function tradeDescription({ qty, price, fee, stageId }: { qty: number; price: number; fee: number; stageId?: string }, currency: Currency) {
-  return [`${fmt(qty)}주 × ${won(price, currency)}`, fee ? `비용 ${won(fee, currency)}` : '', stageId ? '분할 매매 단계 완료' : ''].filter(Boolean).join(' · ')
+  return [`${fmtQty(qty)}주 × ${won(price, currency)}`, fee ? `비용 ${won(fee, currency)}` : '', stageId ? '분할 매매 단계 완료' : ''].filter(Boolean).join(' · ')
 }
 
 function InvestmentDetail({ book, position, open, editQuotes }: {
@@ -227,7 +228,7 @@ function InvestmentDetail({ book, position, open, editQuotes }: {
   const account = book.accounts.find(({ id }) => id === position.accountId)
   const quote = book.quotes.get(position.key)
   const quoteIsStale = threshold(position, quote) === 'stale'
-  const gain = quote && quote.price * position.qty - position.cost
+  const gain = quote && shareAmount(quote.price, position.qty) - position.cost
   const canTrade = position.status !== 'closed' && account && !account.archived
   const original = initialEntry(position)
   const initial = original?.plan
@@ -254,7 +255,7 @@ function InvestmentDetail({ book, position, open, editQuotes }: {
           <dd>{quote ? won(quote.price, currency) : '미입력'}{quote && <span className="invest-quote-source">{quoteSources[quote.source]} · {dateTime(quote.at)}</span>}</dd>
         </div>
         {position.status === 'open' && <>
-          <div><dt>평균단가</dt><dd>{won(position.avg, currency)} <span className="invest-subtle">· {fmt(position.qty)}주</span></dd></div>
+          <div><dt>평균단가</dt><dd>{won(position.avg, currency)} <span className="invest-subtle">· {fmtQty(position.qty)}주</span></dd></div>
           <div><dt>{quoteIsStale ? '참고 평가손익' : '평가손익'}</dt><dd className={gain === undefined ? undefined : signClass(gain)}>{gain === undefined ? '—' : signed(gain, currency)}</dd></div>
           <div><dt>수익률</dt><dd className={gain === undefined ? undefined : signClass(gain)}>{!position.cost ? '계산 불가' : gain === undefined ? '—' : pct(gain / position.cost)}</dd></div>
         </>}
@@ -284,7 +285,7 @@ function InvestmentDetail({ book, position, open, editQuotes }: {
       {plan.review && <p className="invest-subtle invest-review-date"><CalendarDays size={13} aria-hidden="true" /> 검토일 {reformatDate(plan.review)}</p>}
       {hasLevels(plan) ? <>
         <PriceRange position={position} quote={position.status === 'closed' ? undefined : quote} />
-        {position.status === 'open' && <p className="invest-subtle">기준가 예상 손익 {signed(plan.stop * position.qty - position.cost, currency)} / {signed(plan.goal * position.qty - position.cost, currency)}</p>}
+        {position.status === 'open' && <p className="invest-subtle">기준가 예상 손익 {signed(shareAmount(plan.stop, position.qty) - position.cost, currency)} / {signed(shareAmount(plan.goal, position.qty) - position.cost, currency)}</p>}
       </> : <p className="invest-subtle">손절가와 익절가를 아직 정하지 않았어요.</p>}
       {latestHold && position.status === 'open' && <p className="invest-subtle">마지막 보유 판단 {dateTime(latestHold.at)}</p>}
     </section>
@@ -301,7 +302,7 @@ function InvestmentDetail({ book, position, open, editQuotes }: {
       <div className="invest-section-title"><h3>분할 매매 계획</h3><span className="invest-subtle">{plan.stages.filter((stage) => stage.done).length}/{plan.stages.length} 완료</span></div>
       <ul className="invest-stage-list">
         {plan.stages.map((stage) => <li key={stage.id} className="invest-stage">
-          <div><h4>{stageTitle(stage.side)}</h4><p className="invest-subtle">{won(stage.price, currency)} · {fmt(stage.qty)}주</p></div>
+          <div><h4>{stageTitle(stage.side)}</h4><p className="invest-subtle">{won(stage.price, currency)} · {fmtQty(stage.qty)}주</p></div>
           {stage.done ? <span className="invest-badge" data-tone="hold"><Check size={13} aria-hidden="true" /> 완료</span> :
             canTrade && (stage.side === 'buy' || position.qty > 0) ? <button type="button" className="btn small" onClick={() => open({ mode: stage.side, id: position.id, stageId: stage.id })}>체결 기록</button> :
             <span className="invest-badge">대기</span>}
@@ -318,7 +319,9 @@ type OpenMode = 'new' | 'existing' | 'watch'
 type StageDraft = Omit<Stage, 'price' | 'qty'> & { price: string; qty: string }
 type PlanDraft = Omit<Plan, 'stop' | 'goal' | 'stages'> & { stop: string; goal: string; unit: 'price' | 'percent'; stages: StageDraft[] }
 
-const numeric = (value: string) => value === '' ? 0 : Number(value)
+function checkTradeQuantity(qty: number) {
+  if (!(qty > 0)) throw new Error(`수량을 0보다 크게 소수점 아래 ${quantityDigits}자리까지 입력해 주세요.`)
+}
 
 function draftFromPlan(currency: Currency, plan?: Plan): PlanDraft {
   return {
@@ -328,7 +331,7 @@ function draftFromPlan(currency: Currency, plan?: Plan): PlanDraft {
     goal: plan?.goal ? inputAmount(plan.goal, currency) : '',
     review: plan?.review ?? '',
     unit: 'price',
-    stages: plan?.stages.map((stage) => ({ ...stage, price: inputAmount(stage.price, currency), qty: String(stage.qty) })) ?? [],
+    stages: plan?.stages.map((stage) => ({ ...stage, price: inputAmount(stage.price, currency), qty: inputQuantity(stage.qty) })) ?? [],
   }
 }
 
@@ -361,9 +364,9 @@ function buildPlan(draft: PlanDraft, basis: number, currency: Currency, required
   }
   const stages = draft.stages.map(({ price, qty, ...stage }) => {
     const priceValue = parseAmount(price, currency)
-    const qtyValue = Number(qty)
-    if (!Number.isSafeInteger(priceValue) || !Number.isSafeInteger(qtyValue) || priceValue <= 0 || qtyValue <= 0) {
-      throw new Error('분할 매매 계획에 0보다 높은 가격과 수량을 입력해 주세요.')
+    const qtyValue = parseQuantity(qty)
+    if (!Number.isSafeInteger(priceValue) || priceValue <= 0 || !(qtyValue > 0)) {
+      throw new Error(`분할 매매 계획에 0보다 큰 가격과 수량을 입력해 주세요. 수량은 소수점 아래 ${quantityDigits}자리까지 입력할 수 있어요.`)
     }
     return { ...stage, price: priceValue, qty: qtyValue }
   })
@@ -382,8 +385,8 @@ function Field({ label, optional, children, hint }: PropsWithChildren<{ label: s
 function QuantityField({ value, onChange, max }: {
   value: string; onChange: (value: string) => void; max?: number;
 }) {
-  return <Field label="수량 (주)">
-    <input type="number" inputMode="numeric" min={1} max={max} step={1} required value={value} onChange={(event) => onChange(event.target.value)} />
+  return <Field label="수량 (주)" hint={`소수점 아래 ${quantityDigits}자리까지 입력할 수 있어요.`}>
+    <input type="number" inputMode="decimal" min={10 ** -quantityDigits} max={max} step="any" required value={value} onChange={(event) => onChange(event.target.value)} />
   </Field>
 }
 
@@ -454,7 +457,7 @@ function PlanFields({ draft, onChange, basis, currency, ideaRequired, levelsRequ
       </button>
     </div>
     {draft.stages.map((stage, index) => stage.done ? <div className="invest-stage" key={stage.id}>
-      <div><h4>{stageTitle(stage.side)}</h4><p className="invest-subtle">{won(parseAmount(stage.price, currency), currency)} · {fmt(Number(stage.qty))}주</p></div>
+      <div><h4>{stageTitle(stage.side)}</h4><p className="invest-subtle">{won(parseAmount(stage.price, currency), currency)} · {fmtQty(parseQuantity(stage.qty))}주</p></div>
       <span className="invest-badge" data-tone="hold"><Check size={13} aria-hidden="true" /> 완료</span>
     </div> : <div className="invest-stage-editor" key={stage.id}>
       <div className="invest-stage-editor-heading"><b>{index + 1}단계</b>{stage.id !== stageId && <button type="button" className="invest-icon-button" aria-label={`${index + 1}단계 삭제`} onClick={() => set('stages', draft.stages.filter(({ id }) => id !== stage.id))}><Trash2 size={16} aria-hidden="true" /></button>}</div>
@@ -592,12 +595,12 @@ function OpenForm({ mode, book, open, commit, close, addAccount }: {
   const rates = firstRate && rate.trim() ? new Map(book.rates).set(currency,{rate:Number(rate),at:0}) : book.rates
   const watch = kind === 'watch'
   const existing = kind === 'existing'
-  const units = numeric(qty)
+  const units = parseQuantity(qty)
   const priceMinor = parseAmount(price, currency)
   const feeMinor = existing ? 0 : parseAmount(fee, currency)
-  const paid = priceMinor * units + feeMinor
+  const paid = shareAmount(priceMinor, units) + feeMinor
   const settlement = useSettlement(account, currency, rates, paid, false, autoRate && !rate.trim())
-  const basis = units > 0 ? paid / units : 0
+  const basis = units > 0 ? priceMinor + feeMinor / units : 0
   const stop = resolveLevel(plan, 'stop', basis, currency)
   const key = keyFor(code.trim(), name.trim(), currency)
   const duplicate = book.positions.find((position) => position.accountId === accountId && position.key === key && position.status !== 'closed')
@@ -627,6 +630,7 @@ function OpenForm({ mode, book, open, commit, close, addAccount }: {
     if (!stock) throw new Error('종목명을 입력해 주세요.')
     if (!account) throw new Error('증권 계좌를 선택해 주세요.')
     if (duplicate) throw new Error('같은 계좌에 진행 중인 투자 노트가 있어요. 기존 노트에서 기록을 추가해 주세요.')
+    if (!watch) checkTradeQuantity(units)
     const planData = buildPlan(plan, watch ? 0 : basis, currency, { idea: !existing, levels: kind === 'new', aroundBasis: kind === 'new' })
     const resolvedRate = firstRate ? await resolveRate(currency, rate) : undefined
     const resolvedRates = resolvedRate === undefined ? rates : new Map(book.rates).set(currency, { rate: resolvedRate, at: 0 })
@@ -689,7 +693,7 @@ function OpenForm({ mode, book, open, commit, close, addAccount }: {
       {!existing && settlement.input}
       {!existing && account && units > 0 && priceMinor > 0 && Number.isSafeInteger(paid) && <dl className="invest-estimates">
         {settlement.preview}
-        {stop > 0 && <div><dt>손절 기준 예상 손익</dt><dd className={signClass(stop * units - paid)}>{signed(stop * units - paid, currency)}</dd></div>}
+        {stop > 0 && <div><dt>손절 기준 예상 손익</dt><dd className={signClass(shareAmount(stop, units) - paid)}>{signed(shareAmount(stop, units) - paid, currency)}</dd></div>}
       </dl>}
     </>}
     <PlanFields draft={plan} onChange={setPlan} basis={watch ? 0 : basis} currency={currency} ideaRequired={!existing} levelsRequired={kind === 'new'} />
@@ -708,24 +712,25 @@ function TradeForm({ mode, book, position, selectedStageId, commit, close, back 
   const [stageId, setStageId] = useState(selected?.id ?? '')
   const [rebase, setRebase] = useState(false)
   const [price, setPrice] = useState(selected ? inputAmount(selected.price, currency) : '')
-  const [qty, setQty] = useState(selected ? String(selling ? Math.min(selected.qty, position.qty) : selected.qty) : '')
+  const [qty, setQty] = useState(selected ? inputQuantity(selling ? Math.min(selected.qty, position.qty) : selected.qty) : '')
   const [fee, setFee] = useState('')
   const [reason, setReason] = useState('')
   const [plan, setPlan] = useState(() => draftFromPlan(currency, position.plan))
-  const units = numeric(qty)
+  const units = parseQuantity(qty)
   const priceMinor = parseAmount(price, currency)
-  const proceeds = units * priceMinor
+  const proceeds = shareAmount(priceMinor, units)
   const fees = parseAmount(fee, currency)
   const cashEffect = selling ? proceeds - fees : -(proceeds + fees)
   const settlement = useSettlement(account, currency, book.rates, selling ? cashEffect : -cashEffect, selling)
-  const remaining = position.qty + (selling ? -units : units)
+  const remaining = addQuantity(position.qty, selling ? -units : units)
   const basis = !selling && units > 0 ? (position.cost + proceeds + fees) / remaining : 0
+  const firstBasis = units > 0 ? priceMinor + fees / units : 0
   const canRebase = !selling && !first && position.avg > 0 && hasLevels(position.plan) && !!position.plan.idea
   const rebased = canRebase && rebase
   const level = (price: number) => rebased ? Math.round(price * basis / position.avg) : price
-  const stop = first ? resolveLevel(plan, 'stop', basis, currency) : level(position.plan.stop)
+  const stop = first ? resolveLevel(plan, 'stop', firstBasis, currency) : level(position.plan.stop)
   const goal = level(position.plan.goal)
-  const canEstimate = units > 0 && Number.isSafeInteger(units) && priceMinor > 0 && Number.isSafeInteger(cashEffect) && (!selling || units <= position.qty)
+  const canEstimate = units > 0 && priceMinor > 0 && Number.isSafeInteger(cashEffect) && Number.isFinite(remaining)
   const realized = selling && canEstimate ? cashEffect - soldCost(position, units) : undefined
   const title = selling ? '매도' : first ? '첫 매수' : '추가 매수'
 
@@ -733,13 +738,14 @@ function TradeForm({ mode, book, position, selectedStageId, commit, close, back 
     setStageId(id)
     const stage = pendingStages.find((item) => item.id === id)
     if (!stage) return
-    setQty(String(selling ? Math.min(stage.qty, position.qty) : stage.qty))
+    setQty(inputQuantity(selling ? Math.min(stage.qty, position.qty) : stage.qty))
     setPrice(inputAmount(stage.price, currency))
   }
 
   const buildAction = (): Action => {
     if (position.status === 'closed' || !account || account.archived) throw new Error('기록을 추가할 수 없는 투자 노트예요.')
-    const updatedPlan = first ? buildPlan(plan, basis, currency, { idea: true, levels: true, aroundBasis: true })
+    checkTradeQuantity(units)
+    const updatedPlan = first ? buildPlan(plan, firstBasis, currency, { idea: true, levels: true, aroundBasis: true })
       : rebased ? { ...position.plan, stop, goal } : undefined
     const memo = reason.trim() || (first ? updatedPlan?.idea : '')
     if (!memo) throw new Error(selling ? '매도 이유를 입력해 주세요.' : '추가 매수 이유를 입력해 주세요.')
@@ -755,19 +761,19 @@ function TradeForm({ mode, book, position, selectedStageId, commit, close, back 
       <div className="invest-section-title"><h3>{position.name}</h3><span className="invest-badge">{currency}</span></div>
       <dl className="invest-data">
         <div><dt>{account?.name ?? '증권 계좌'} 예수금</dt><dd>{settlement.current}</dd></div>
-        {position.qty > 0 && <div><dt>보유 수량</dt><dd>{fmt(position.qty)}주</dd></div>}
+        {position.qty > 0 && <div><dt>보유 수량</dt><dd>{fmtQty(position.qty)}주</dd></div>}
       </dl>
     </div>
     {pendingStages.length > 0 && <Field label="분할 매매 계획과 연결" optional hint={stageId ? '저장하면 선택한 단계가 완료로 표시돼요.' : undefined}>
       <select value={stageId} onChange={(event) => selectStage(event.target.value)}>
         <option value="">연결하지 않음</option>
-        {pendingStages.map((stage, index) => <option key={stage.id} value={stage.id}>{index + 1}단계 · {won(stage.price, currency)} · {fmt(stage.qty)}주</option>)}
+        {pendingStages.map((stage, index) => <option key={stage.id} value={stage.id}>{index + 1}단계 · {won(stage.price, currency)} · {fmtQty(stage.qty)}주</option>)}
       </select>
     </Field>}
     {selling && <fieldset className="invest-mode-select">
       <legend className="invest-visually-hidden">매도 수량 선택</legend>
       <label className="invest-mode-choice"><input type="radio" name="invest-sell-size" checked={units !== position.qty} onChange={() => setQty('')} /><span>직접 입력</span></label>
-      <label className="invest-mode-choice"><input type="radio" name="invest-sell-size" checked={units === position.qty} onChange={() => setQty(String(position.qty))} /><span>전량 매도</span></label>
+      <label className="invest-mode-choice"><input type="radio" name="invest-sell-size" checked={units === position.qty} onChange={() => setQty(inputQuantity(position.qty))} /><span>전량 매도</span></label>
     </fieldset>}
     <div className="invest-fields">
       <AmountField label="체결가" currency={currency} value={price} onChange={setPrice} />
@@ -784,16 +790,16 @@ function TradeForm({ mode, book, position, selectedStageId, commit, close, back 
     </Field>}
     {canEstimate && <dl className="invest-estimates">
       {settlement.preview}
-      <div><dt>{selling ? '잔여 수량' : '예상 평균단가'}</dt><dd>{selling ? `${fmt(remaining)}주` : won(basis, currency)}</dd></div>
+      <div><dt>{selling ? '잔여 수량' : '예상 평균단가'}</dt><dd>{selling ? `${fmtQty(remaining)}주` : won(basis, currency)}</dd></div>
       {realized !== undefined && <div><dt>이 매도의 실현손익</dt><dd className={signClass(realized)}>{signed(realized, currency)}</dd></div>}
       {canRebase && <div><dt>손절가 / 익절가</dt><dd>{won(stop, currency)} / {won(goal, currency)}</dd></div>}
-      {!selling && stop > 0 && <div><dt>손절 기준 예상 손익</dt><dd className={signClass(stop * remaining + cashEffect - position.cost)}>{signed(stop * remaining + cashEffect - position.cost, currency)}</dd></div>}
+      {!selling && stop > 0 && <div><dt>손절 기준 예상 손익</dt><dd className={signClass(shareAmount(stop, remaining) + cashEffect - position.cost)}>{signed(shareAmount(stop, remaining) + cashEffect - position.cost, currency)}</dd></div>}
       {selling && remaining === 0 && <div><dt>저장 후 노트 상태</dt><dd>종료</dd></div>}
     </dl>}
     <Field label={selling ? '매도 이유 및 회고' : '매수 이유'} optional={first}>
       <textarea required={!first} value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} placeholder={selling ? '매도한 이유와 이후 참고할 점을 적어 주세요.' : '이번 매수 결정을 내린 이유를 적어 주세요.'} />
     </Field>
-    {first && <PlanFields draft={plan} onChange={setPlan} basis={basis} currency={currency} ideaRequired levelsRequired stageId={stageId} />}
+    {first && <PlanFields draft={plan} onChange={setPlan} basis={firstBasis} currency={currency} ideaRequired levelsRequired stageId={stageId} />}
   </SubmitForm>
 }
 
@@ -841,20 +847,22 @@ function InvestmentEditForm({ position, entry, account, commit, back }: {
   const wasHeld = previous.some(event => event.type === 'buy' || (event.type === 'open' && event.mode !== 'watch'))
   const originalPlan = 'plan' in entry ? entry.plan : undefined
   const hasReason = 'reason' in entry
-  const [qty, setQty] = useState(trade ? String(trade.qty) : '')
+  const [qty, setQty] = useState(trade ? inputQuantity(trade.qty) : '')
   const [price, setPrice] = useState(trade ? inputAmount(trade.price, currency) : '')
   const [fee, setFee] = useState(trade ? inputAmount(trade.fee, currency) : '')
   const [actual, setActual] = useState(hasActualSettlement ? inputAmount(trade.settlement!, payment) : '')
   const [reason, setReason] = useState(hasReason ? entry.reason : '')
   const [plan, setPlan] = useState(() => draftFromPlan(currency, originalPlan))
-  const basis = trade && !wasHeld && numeric(qty) > 0 ? parseAmount(price, currency) + parseAmount(fee, currency) / numeric(qty) : 0
+  const units = parseQuantity(qty)
+  const basis = trade && !wasHeld && units > 0 ? parseAmount(price, currency) + parseAmount(fee, currency) / units : 0
   const levels = entry.type === 'buy' || (entry.type === 'open' && entry.mode === 'buy') || (entry.type === 'plan' && wasHeld)
 
   function buildAction(): Action {
+    if (trade) checkTradeQuantity(units)
     return {
       type: 'editInvestment', ref: entry.id, currency,
       ...(trade && { trade: {
-        qty: numeric(qty), price: parseAmount(price, currency), fee: existing ? 0 : parseAmount(fee, currency),
+        qty: units, price: parseAmount(price, currency), fee: existing ? 0 : parseAmount(fee, currency),
         ...(hasActualSettlement && { settlement: parseAmount(actual, payment), settlementCurrency: payment }),
       }}),
       ...(hasReason && { reason: reason.trim() }),

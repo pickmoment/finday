@@ -1,4 +1,5 @@
 import type { Account, Book, Currency } from './types.ts'
+import { shareAmount } from './quantity.ts'
 
 export const currencyNames: Record<Currency,string> = {
   KRW:'대한민국 원', USD:'미국 달러', JPY:'일본 엔', EUR:'유로', CNY:'중국 위안', HKD:'홍콩 달러',
@@ -76,7 +77,7 @@ export function valuation(book:Book) {
     if (p.status!=='open') continue
     const q=book.quotes.get(p.key)
     if(!q) { missing++;continue }
-    value+=toKrw(q.price*p.qty,p.currency,book.rates)
+    value+=toKrw(shareAmount(q.price,p.qty),p.currency,book.rates)
     basis+=toKrw(p.cost,p.currency,book.rates)
   }
   return {cash,value,basis,missing,total:cash+value,gain:value-basis}

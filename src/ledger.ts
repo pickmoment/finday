@@ -1,5 +1,6 @@
 import type { Account, Book, Currency, Entry, JournalEntry, Movement, OpeningBalance, Plan, Position, Quote } from './types.ts'
-import { accountCash, convertMoney, isCurrency, relabelAmount, toKrw, validRate } from './money.ts'
+import { accountCash, convertMoney, isCurrency, relabelAmount, scale, toKrw, validRate } from './money.ts'
+import { addQuantity, quantityDigits, quantityScale, quantityUnits, shareAmount } from './quantity.ts'
 
 export function keyFor(code: string, name: string, currency:Currency='KRW'): string {
   const key = code || `name:${name.trim().normalize('NFC').toUpperCase()}`
@@ -41,7 +42,9 @@ function safe(n: number): number {
 }
 
 export function soldCost(position: Pick<Position, 'cost' | 'qty'> & {currency?: Currency}, qty: number, saleCurrency?: Currency): number {
-  check(Number.isSafeInteger(qty) && qty > 0 && qty <= position.qty, '매도 수량은 보유 수량 이내로 입력해 주세요.')
+  const units = quantityUnits(qty)
+  const denominator = quantityUnits(position.qty)
+  check(units !== undefined && denominator !== undefined && units > 0n && units <= denominator, '매도 수량은 보유 수량 이내로 입력해 주세요.')
   if (qty === position.qty) return position.cost
   // Preserve rounding at the time of the sale, even after a unit correction.
   if (saleCurrency && position.currency && saleCurrency!==position.currency) {
@@ -50,8 +53,11 @@ export function soldCost(position: Pick<Position, 'cost' | 'qty'> & {currency?: 
     return relabelAmount(basis,saleCurrency,position.currency)
   }
   // Round the exact ratio once, even when cost * qty exceeds Number.MAX_SAFE_INTEGER.
-  const denominator = BigInt(position.qty)
-  return Number((BigInt(position.cost) * BigInt(qty) + denominator / 2n) / denominator)
+  return Number((BigInt(position.cost) * units + denominator / 2n) / denominator)
+}
+
+export function tradeGross(e: { price: number; qty: number; gross?: number }): number {
+  return safe(e.gross ?? shareAmount(e.price, e.qty))
 }
 
 function record(value: unknown): asserts value is Record<string, unknown> {
@@ -69,6 +75,11 @@ function text(value: unknown, label: string, optional = false): asserts value is
 function amount(value: unknown, label: string, min = 0): asserts value is number {
   check(typeof value === 'number' && Number.isSafeInteger(value) && value >= min,
     `${label} 항목은 ${min} 이상의 정수로 입력해 주세요.`)
+}
+
+function quantity(value: unknown, label: string, allowZero = false): asserts value is number {
+  check(typeof value === 'number' && (allowZero || value > 0) && quantityUnits(value) !== undefined,
+    `${label}을 소수점 아래 ${quantityDigits}자리까지 입력해 주세요.`)
 }
 
 function time(value: unknown): asserts value is number {
@@ -101,7 +112,7 @@ function validatePlan(plan: unknown): asserts plan is Plan {
     ids.add(stage.id)
     check(stage.side === 'buy' || stage.side === 'sell', '분할 매매 종류를 확인해 주세요.')
     amount(stage.price, '계획 가격', 1)
-    amount(stage.qty, '계획 수량', 1)
+    quantity(stage.qty, '계획 수량')
     check(typeof stage.done === 'boolean', '분할 매매 체결 여부를 확인해 주세요.')
   }
 }
@@ -183,7 +194,7 @@ function validateEntry(e: unknown): asserts e is Entry {
       if (e.trade !== undefined) {
         record(e.trade)
         fields(e.trade, ['qty', 'price', 'fee', 'settlement', 'settlementCurrency'])
-        amount(e.trade.qty, '수량', 1)
+        quantity(e.trade.qty, '수량')
         amount(e.trade.price, '가격')
         amount(e.trade.fee, '비용')
         if (e.trade.settlement !== undefined) amount(e.trade.settlement, '계좌 결제 금액')
@@ -220,7 +231,7 @@ function validateEntry(e: unknown): asserts e is Entry {
       text(e.name, '종목명')
       text(e.code, '종목 코드', true)
       check(e.mode === 'existing' || e.mode === 'buy' || e.mode === 'watch', '등록 방식을 확인해 주세요.')
-      amount(e.qty, '수량', e.mode === 'watch' ? 0 : 1)
+      quantity(e.qty, '수량', e.mode === 'watch')
       amount(e.price, '가격', e.mode === 'buy' ? 1 : 0)
       amount(e.fee, '비용')
       check(e.mode === 'buy' || !e.fee, '신규 매수에만 비용을 입력할 수 있어요.')
@@ -230,7 +241,7 @@ function validateEntry(e: unknown): asserts e is Entry {
     case 'buy': case 'sell':
       shape('positionId', 'price', 'qty', 'fee', 'reason', 'stageId', 'plan', 'settlement', 'settlementCurrency')
       text(e.positionId, '투자 노트')
-      amount(e.qty, '수량', 1)
+      quantity(e.qty, '수량')
       amount(e.price, '체결가', 1)
       amount(e.fee, '비용')
       text(e.reason, '매매 이유')
@@ -282,8 +293,10 @@ function setPlan(plan: Plan, mode: 'buy' | 'watch' | 'existing' | 'change', prev
   return plan
 }
 
-function firstBuy(plan: Plan, cost: number, qty: number) {
-  check(BigInt(plan.stop) * BigInt(qty) < BigInt(cost) && BigInt(cost) < BigInt(plan.goal) * BigInt(qty),
+function firstBuy(plan: Plan, { price, fee, qty }: { price: number; fee: number; qty: number }) {
+  const units = quantityUnits(qty)!
+  const cost = BigInt(price) * units + BigInt(fee) * quantityScale
+  check(BigInt(plan.stop) * units < cost && cost < BigInt(plan.goal) * units,
     '최초 매수 시 손절가와 익절가 사이에 비용을 포함한 평균단가가 있어야 해요.')
 }
 
@@ -300,12 +313,12 @@ function trade(position: Position, e: Extract<JournalEntry, { type: 'buy' | 'sel
     // Keep the plan attached to the original entry intact for the history view.
     position.plan = { ...position.plan, stages: stages.map(s => s === stage ? { ...s, done: true } : s) }
   }
-  const gross = safe(e.qty * e.price)
+  const gross = tradeGross(e)
   let delta: number
   if (e.type === 'buy') {
     const paid = safe(gross + e.fee)
-    if (initial) firstBuy(position.plan, paid, e.qty)
-    position.qty = safe(position.qty + e.qty)
+    if (initial) firstBuy(position.plan, e)
+    position.qty = addQuantity(position.qty, e.qty)
     position.cost = safe(position.cost + paid)
     position.invested = safe(position.invested + paid)
     position.status = 'open'
@@ -314,11 +327,12 @@ function trade(position: Position, e: Extract<JournalEntry, { type: 'buy' | 'sel
     const basis = soldCost(position, e.qty, e.saleCurrency)
     check(e.fee <= gross, '매도 비용이 매도 금액을 초과할 수 없어요.')
     delta = gross - e.fee
-    position.qty -= e.qty
+    position.qty = addQuantity(position.qty, -e.qty)
     position.cost -= basis
     position.realized = safe(position.realized + (delta - basis))
     if (!position.qty) position.status = 'closed'
   }
+  check(Number.isFinite(position.qty), '계산 가능한 수량 범위를 초과했어요.')
   position.avg = position.qty ? position.cost / position.qty : 0
   return delta
 }
@@ -447,7 +461,10 @@ function projectUnits(entries:Entry[]) {
       revised.qty = qty
       revised.price = convert(price)
       revised.fee = convert(fee)
-      const net = safe(revised.price * qty + (revised.type === 'sell' ? -revised.fee : revised.fee))
+      const gross = tradeGross({ price, qty })
+      delete revised.gross
+      if (!Number.isInteger(qty) && scale(currency) !== scale(position.currency ?? primary.to)) revised.gross = convert(gross)
+      const net = safe(gross + (revised.type === 'sell' ? -fee : fee))
       if (revised.settlement !== undefined && !revised.syntheticSettlement) {
         check(settlementCurrency !== undefined, '원본 기록의 결제 통화를 입력해 주세요.')
         const payment = units(position.accountId, settlementCurrency)
@@ -529,7 +546,7 @@ function projectUnits(entries:Entry[]) {
       const trades=e.type!=='open' || e.mode==='buy'
       check(trades || e.settlementCurrency===undefined,'매매할 때만 결제 통화를 지정해 주세요.')
       const cross=(position.currency??from)!==payment.from
-      const net=safe(e.price*e.qty+(e.type==='sell'?-e.fee:e.fee))
+      const net=safe(tradeGross(e)+(e.type==='sell'?-e.fee:e.fee))
       if(trades && cross) {
         amount(e.settlement,'계좌 결제 금액',net===0?0:1)
         check(net!==0 || e.settlement===0,'결제 금액을 확인해 주세요.')
@@ -583,10 +600,12 @@ function projectUnits(entries:Entry[]) {
     if(!accountId || !final.has(accountId)) {journal.push(e);continue}
     journal.push(projectPrice(e,units(accountId)))
   }
-  function projectPrice<T extends Entry>(e:T,{convert,from}:ReturnType<typeof units>): T & {saleCurrency?: Currency} {
-    const item:T & {saleCurrency?: Currency}={...e}
+  function projectPrice<T extends Entry>(e:T,{convert,from,to}:ReturnType<typeof units>): T & {saleCurrency?: Currency; gross?: number} {
+    const item: T & {saleCurrency?: Currency; gross?: number} = {...e}
     if(item.type==='sell') item.saleCurrency=from
     if('price' in item) {
+      // Keep the original trade's minor-unit rounding through a unit correction.
+      if (!Number.isInteger(item.qty) && scale(from) !== scale(to)) item.gross = convert(tradeGross(item))
       item.price=convert(item.price)
       item.fee=convert(item.fee)
     }
@@ -725,10 +744,10 @@ export function replay(entries: unknown): Book {
         check(!keys.has(key), '이 계좌에 이미 등록된 종목이에요. 기존 노트에서 매수해 주세요.')
         keys.add(key)
         instruments.add(key)
-        const cost = safe(e.qty * e.price + e.fee)
+        const cost = safe(tradeGross(e) + e.fee)
         const plan = setPlan(e.plan, e.mode)
         if (e.mode === 'buy') {
-          firstBuy(plan, cost, e.qty)
+          firstBuy(plan, e)
           move(account, e, -(e.settlement??cost), `${e.name} 매수`, e.settlementCurrency)
         }
         positions.set(e.id, {
@@ -772,12 +791,12 @@ export function replay(entries: unknown): Book {
   for (const account of accounts.values()) total = safe(total + accountCash(account,rates))
   for (const p of positions.values()) {
     cost = safe(cost + toKrw(p.cost,p.currency,rates))
-    const market=(quotes.get(p.key)?.price ?? 0) * p.qty
+    const market=shareAmount(quotes.get(p.key)?.price ?? 0, p.qty)
     total = safe(total + toKrw(market,p.currency,rates))
     const account=accounts.get(p.accountId)!
     accountValues.set(account.id,safe(accountValues.get(account.id)!+convertMoney(market,p.currency,account.currency,rates)))
     toKrw(p.realized,p.currency,rates)
-    if(p.plan.stop) toKrw(p.plan.stop*p.qty,p.currency,rates)
+    if(p.plan.stop) toKrw(shareAmount(p.plan.stop,p.qty),p.currency,rates)
   }
   return { accounts: [...accounts.values()], positions: [...positions.values()], movements, quotes, rates, journal }
 }

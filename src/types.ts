@@ -1,5 +1,6 @@
 export type Currency = 'KRW'|'USD'|'JPY'|'EUR'|'CNY'|'HKD'|'GBP'|'CAD'|'AUD'|'SGD'|'CHF'|'TWD'
-// All monetary amounts use integer minor units. Rates use KRW per 1 major unit.
+// Monetary amounts use integer minor units. Quantities use shares, including fractions.
+// Rates use KRW per 1 major unit.
 export type Stage = { id: string; side: 'buy'|'sell'; price: number; qty: number; done: boolean }
 export type Plan = { idea: string; stop: number; goal: number; review: string; stages: Stage[]; invalidation?: string }
 // Epoch milliseconds for timestamps. review is YYYY-MM-DD (local date) or ''.
@@ -34,7 +35,7 @@ export type Position = {
   plan: Plan; events: JournalEntry[]; invested: number // sum of all buys incl fees and initial existing basis
 }
 // Derived for display and analysis only. Backups always store original entries.
-export type JournalEntry = Entry & { saleCurrency?: Currency; investmentEditedAt?: number; syntheticSettlement?: boolean }
+export type JournalEntry = Entry & { saleCurrency?: Currency; investmentEditedAt?: number; syntheticSettlement?: boolean; gross?: number }
 export type Book = { accounts: Account[]; positions: Position[]; movements: Movement[]; quotes: Map<string, Quote>; rates: Map<Currency,{rate:number;at:number}>; journal: JournalEntry[] }
 export type Commit = (action: Action, at?: number) => Promise<void>
 export type InvestmentRoute = { mode: 'new'|'existing'|'watch' } | { mode: 'detail'|'buy'|'sell'|'plan'|'hold'; id: string; stageId?: string } | { mode: 'edit'; id: string; entryId: string }

@@ -1,4 +1,5 @@
 import { toKrw } from './money.ts'
+import { shareAmount } from './quantity.ts'
 import type { Book, Currency } from './types.ts'
 
 export type AccountItem = {
@@ -27,7 +28,7 @@ export function accountItems(book: Book) {
     if (position.status !== 'open') continue
     const { id, name, currency, code } = position
     const quote = book.quotes.get(position.key)
-    const amount = quote ? quote.price * position.qty : null
+    const amount = quote ? shareAmount(quote.price, position.qty) : null
     const value = amount === null ? { amount: null, krw: null } : { amount, krw: toKrw(amount, currency, book.rates) }
     byAccount.get(position.accountId)?.push({ id: `holding/${id}`, kind: 'holding', name, currency, code, ...value })
   }

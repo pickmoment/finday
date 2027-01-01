@@ -165,7 +165,7 @@ test('손상된 백업, 연결 오류, 중복 또는 불가능한 매매를 거�
   const invalid: unknown[] = [
     null, {}, [null], [broker, broker], [{ ...bank, name: 1 }], [{ ...bank, cash: -1 }],
     [{ ...bank, cash: Number.MAX_SAFE_INTEGER }, broker], [{ ...bank, extra: 'unknown' }],
-    [broker, { ...stock, qty: 1.5 }], [broker, { ...stock, qty: Number.MAX_SAFE_INTEGER }],
+    [broker, { ...stock, qty: 1.000000001 }], [broker, { ...stock, qty: Number.MAX_SAFE_INTEGER }],
     [broker, { ...stock, plan: { ...plan, review: '2026-02-29' } }],
     [broker, { ...stock, plan: { ...plan, stages: [null] } }],
     [broker, { ...stock, plan: { ...plan, idea: ' ' } }],
