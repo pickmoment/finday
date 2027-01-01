@@ -1,6 +1,6 @@
-import type { Book, JournalEntry, Position } from './types.ts'
+import type { Book, Currency, JournalEntry, Position } from './types.ts'
 import { keyFor, soldCost, threshold, tradeGross } from './ledger.ts'
-import { accountCash, toKrw } from './money.ts'
+import { toKrw } from './money.ts'
 import { addQuantity, shareAmount } from './quantity.ts'
 
 export type Month = {
@@ -8,6 +8,7 @@ export type Month = {
   total: number
   initial: number
   net: number
+  boundaryTransfer: number
   adjustment: number
   transferDifference: number
   settlementDifference: number
@@ -22,6 +23,33 @@ export type Month = {
 function monthNumber(at: number) {
   const date = new Date(at)
   return date.getFullYear() * 12 + date.getMonth()
+}
+
+export function analysisScope(book: Book, ids: readonly string[]): Book {
+  if (!ids.length || book.accounts.every(account => ids.includes(account.id))) return book
+  const selected = new Set(ids)
+  const accounts = book.accounts.filter(account => selected.has(account.id))
+  const positions = book.positions.filter(position => selected.has(position.accountId))
+  const positionIds = new Set(positions.map(position => position.id))
+  const keys = new Set(positions.map(position => position.key))
+  const currencies = new Set([...accounts.flatMap(account => [...account.balances.keys()]), ...positions.map(position => position.currency)])
+  const journal = book.journal.flatMap<JournalEntry>(event => {
+    switch (event.type) {
+      case 'account': return selected.has(event.id) ? [event] : []
+      case 'transfer': return selected.has(event.accountId) || selected.has(event.to!) ? [event] : []
+      case 'rate': return currencies.has(event.currency) ? [event] : []
+      case 'quotes': {
+        const quotes = event.quotes.filter(quote => keys.has(quote.key))
+        return quotes.length ? [{ ...event, quotes }] : []
+      }
+      default:
+        if ('positionId' in event) return positionIds.has(event.positionId) ? [event] : []
+        if ('accountId' in event) return selected.has(event.accountId) ? [event] : []
+        return []
+    }
+  })
+  // Use the projected journal so revisions and moved notes keep their original trade dates.
+  return { ...book, accounts, positions, journal, movements: book.movements.filter(m => selected.has(m.accountId)) }
 }
 
 /** Use the last available security quote at each month end, but a single FX basis across months. */
@@ -57,7 +85,7 @@ export function monthlyAssets(book: Book): Month[] {
     for (const [key, price] of updates) prices.set(key, price)
     // A late manual quote can refer to a time before the first account existed.
     if (!rows.length && !events.some(e => e.type === 'account')) continue
-    let initial = 0, net = 0, adjustment = 0, realized = 0, transferDifference = 0, settlementDifference = 0
+    let initial = 0, net = 0, boundaryTransfer = 0, adjustment = 0, realized = 0, transferDifference = 0, settlementDifference = 0
     for (const e of events) {
       const delta = deltas.get(e.id)
       cash += delta?.cash ?? 0
@@ -65,7 +93,10 @@ export function monthlyAssets(book: Book): Month[] {
         case 'account': case 'addCurrency': initial += delta!.flow; break
         case 'deposit': case 'withdraw': net += delta!.flow; break
         case 'adjust': case 'reverse': adjustment += delta!.flow; break
-        case 'transfer': transferDifference += delta!.flow; break
+        case 'transfer':
+          if (currencies.has(e.accountId) && currencies.has(e.to!)) transferDifference += delta!.flow
+          else boundaryTransfer += delta!.flow
+          break
         case 'open': {
           const currency = e.currency ?? currencies.get(e.accountId)!
           const cost = tradeGross(e) + e.fee
@@ -114,8 +145,8 @@ export function monthlyAssets(book: Book): Month[] {
     const change = total - previousTotal
     const unrealizedChange = unrealized - previousUnrealized
     const excludedChange = previousExcluded - excluded
-    const rounding = change - initial - net - adjustment - transferDifference - settlementDifference - realized - unrealizedChange - excludedChange
-    const row = { month, total, initial, net, adjustment, realized, missing, change,
+    const rounding = change - initial - net - boundaryTransfer - adjustment - transferDifference - settlementDifference - realized - unrealizedChange - excludedChange
+    const row = { month, total, initial, net, boundaryTransfer, adjustment, realized, missing, change,
       unrealizedChange, excludedChange, transferDifference, settlementDifference, rounding }
     if (!Object.values(row).every(Number.isSafeInteger)) throw new RangeError('월별 환산 금액이 너무 큽니다.')
     rows.push(row)
@@ -131,13 +162,37 @@ function calendarDay(at: number) {
   return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000
 }
 
+type Allocation = { id: string; name: string; cash: number; market: number; currency?: Currency; code?: string }
+
 export function performance(book: Book, now = Date.now()) {
   let realized = 0, unrealized = 0, cost = 0, value = 0, missing = 0, stale = 0
   let wins = 0, losses = 0, gains = 0, lost = 0, days = 0, closed = 0
   const gainRates: number[] = [], lossRates: number[] = []
   let stopped = 0, targeted = 0, inside = 0
   const risks: { position: Position; downside: number }[] = []
-  const instruments = new Map<string, { name: string; value: number }>()
+  const instruments = new Map<string, Allocation>()
+  const accounts = new Map<string, Allocation>(book.accounts.map(account => [account.id, {
+    id: account.id, name: account.name, cash: 0, market: 0,
+  }]))
+  const currencies = new Map<Currency, Allocation>()
+  function byCurrency(currency: Currency) {
+    let row = currencies.get(currency)
+    if (!row) {
+      row = { id: currency, name: currency, cash: 0, market: 0 }
+      currencies.set(currency, row)
+    }
+    return row
+  }
+
+  let cash = 0
+  for (const account of book.accounts) {
+    for (const [currency, balance] of account.balances) {
+      const amount = toKrw(balance, currency, book.rates)
+      cash += amount
+      accounts.get(account.id)!.cash += amount
+      byCurrency(currency).cash += amount
+    }
+  }
   for (const p of book.positions) {
     const profit = toKrw(p.realized, p.currency, book.rates)
     realized += profit
@@ -177,16 +232,20 @@ export function performance(book: Book, now = Date.now()) {
     value += market
     cost += basis
     unrealized += market - basis
-    const instrument = instruments.get(p.key) ?? { name: p.name, value: 0 }
-    instrument.value += market
+    const instrument = instruments.get(p.key) ?? { id: p.key, name: p.name, code: p.code, currency: p.currency, cash: 0, market: 0 }
+    instrument.market += market
     instruments.set(p.key, instrument)
+    accounts.get(p.accountId)!.market += market
+    byCurrency(p.currency).market += market
     if (p.plan.stop) risks.push({ position: p, downside: toKrw(Math.max(0, marketAmount - shareAmount(p.plan.stop, p.qty)), p.currency, book.rates) })
   }
-  const total = book.accounts.reduce((sum, a) => sum + accountCash(a, book.rates), value)
-  const largest = value ? [...instruments.values()].sort((a, b) => b.value - a.value)[0] : undefined
+  const byValue = (a: Allocation, b: Allocation) => (b.cash + b.market) - (a.cash + a.market)
+  const byInstrument = [...instruments.values()].sort(byValue)
+  const largest = value ? { name: byInstrument[0].name, value: byInstrument[0].market } : undefined
   const mean = (items: number[]) => items.length ? items.reduce((a, b) => a + b, 0) / items.length : null
   return {
-    realized, unrealized, value, cost, missing, stale, largest, total,
+    realized, unrealized, value, cost, missing, stale, largest, cash, total: cash + value,
+    allocations: { byInstrument, byAccount: [...accounts.values()].sort(byValue), byCurrency: [...currencies.values()].sort(byValue) },
     risks: risks.sort((a, b) => b.downside - a.downside),
     downside: risks.reduce((sum, r) => sum + r.downside, 0),
     closed, wins, losses, stopped, targeted, inside,

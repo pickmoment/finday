@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { demoEntries } from '../src/demo.ts'
 import { keyFor, replay } from '../src/ledger.ts'
-import { monthlyAssets, performance } from '../src/metrics.ts'
+import { analysisScope, monthlyAssets, performance } from '../src/metrics.ts'
+import { allocationTargets, projectAssets } from '../src/planningMath.ts'
 import type { Action, Entry, Plan } from '../src/types.ts'
 
 const day = (month: number, date = 1) => new Date(2026, month - 1, date, 12).getTime()
@@ -172,4 +173,56 @@ test('원화 반올림 후 평가액이 0이면 집중도를 계산하지 않는
   ]
   const stats = performance(replay(entries), day(1))
   assert.deepEqual([stats.total, stats.value, stats.missing, stats.largest], [0, 0, 0, undefined])
+})
+
+test('선택한 계좌의 외부 이체와 내부 환전 차액을 구분하고 관련 기록만 집계한다', () => {
+  const entries = [
+    account, usd, holding,
+    entry('other', day(1), { type: 'account', kind: 'broker', name: '다른 계좌', cash: 20_000 }),
+    entry('other-note', day(1), { type: 'open', mode: 'existing', accountId: 'other', name: '다른 종목',
+      code: '111111', qty: 10, price: 100, fee: 0, plan }),
+    entry('shared-note', day(1), { type: 'open', mode: 'existing', accountId: 'usd', name: '솔빛', code: '123456',
+      currency: 'KRW', qty: 2, price: 100, fee: 0, plan }),
+    entry('outside-in', day(2), { type: 'transfer', accountId: 'other', to: 'a', amount: 500, reason: '' }),
+    entry('outside-out', day(2), { type: 'transfer', accountId: 'a', to: 'other', amount: 100, reason: '' }),
+    entry('inside', day(2), { type: 'transfer', accountId: 'usd', to: 'a', amount: 100, received: 1_280, reason: '' }),
+    entry('price', day(2), { type: 'quotes', quotes: [{ key: '123456', price: 120, at: day(2), source: 'manual' }] }),
+    entry('other-price', day(4), { type: 'quotes', quotes: [{ key: '111111', price: 110, at: day(4), source: 'manual' }] }),
+    entry('other-sale', day(4), { type: 'sell', positionId: 'other-note', qty: 10, price: 110, fee: 0, reason: '일부 정리' }),
+  ]
+  const book = replay(entries)
+  const scope = analysisScope(book, ['a', 'usd'])
+  const rows = monthlyAssets(scope)
+  assert.equal(rows.length, 2)
+  const [jan, feb] = rows
+  assert.deepEqual([jan.missing, jan.total, feb.net, feb.boundaryTransfer, feb.transferDifference], [2, 131_000, 0, 400, -20])
+  assert.deepEqual([feb.total, feb.change, feb.rounding], [132_220, 1_220, 0])
+  const stats = performance(scope, day(2))
+  assert.deepEqual([stats.total, stats.cash, stats.value, stats.closed], [feb.total, 131_380, 840, 0])
+  assert.deepEqual(stats.allocations.byInstrument.map(r => [r.id, r.market]), [['123456', 840]])
+  assert.deepEqual(stats.allocations.byAccount.map(r => [r.id, r.cash, r.market]), [['usd', 128_700, 240], ['a', 2_680, 600]])
+  assert.deepEqual(stats.allocations.byCurrency.map(r => [r.id, r.cash, r.market]), [['USD', 128_700, 0], ['KRW', 2_680, 840]])
+  const [, one] = monthlyAssets(analysisScope(book, ['a']))
+  assert.deepEqual([one.total, one.net, one.boundaryTransfer, one.transferDifference], [3_280, 0, 1_680, 0])
+  const [, all] = monthlyAssets(book)
+  assert.deepEqual([all.boundaryTransfer, all.transferDifference], [0, -20])
+})
+
+test('현금 목표와 종목당 한도를 원 단위로 비교한다', () => {
+  const instruments = [{ id: 'p', name: '종목', market: 30 }]
+  const targets = allocationTargets(100, 20, 2_500, 2_900, instruments)
+  assert.deepEqual(targets.cash, { target: 25, difference: -5 })
+  assert.deepEqual(targets.aboveLimit.map(({ excess }) => excess), [1])
+  assert.equal(allocationTargets(100, 20, 0, 3_000, instruments).aboveLimit.length, 0)
+})
+
+test('목표 시뮬레이션은 월말 납입을 반영하고 필요한 월 납입액을 올림한다', () => {
+  assert.deepEqual(projectAssets(1_000, 100, 12, 0, 2_201), {
+    projected: 2_200, principal: 2_200, required: 101, gap: -1,
+  })
+  assert.deepEqual(projectAssets(1_000, 100, 2, 1.01 ** 12 - 1, 1_222), {
+    projected: 1_221, principal: 1_200, required: 101, gap: -1,
+  })
+  assert.equal(projectAssets(1_000, 0, 12, -0.2, 500)?.required, 0)
+  assert.equal(projectAssets(Number.MAX_SAFE_INTEGER, 0, 12, 0.2), null)
 })

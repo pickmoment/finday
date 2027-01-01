@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { Book, InvestmentRoute } from './types'
-import { monthlyAssets, performance, type Month } from './metrics'
+import type { StorageSlot } from './storage'
+import { analysisScope, monthlyAssets, performance, type Month } from './metrics'
+import { AccountFilter, useAccountFilter } from './AccountFilter'
+import { InvestmentPlanning, PortfolioAllocation } from './InvestmentPlanning'
 import { pct, signed, won } from './ui'
 import './analytics.css'
 
@@ -13,7 +16,7 @@ function AmountRow({ label, value }: { label: string; value: number }) {
   return <div className="split"><span>{label}</span><b className={color(value)}>{signed(value)}</b></div>
 }
 
-function History({ rows }: { rows: Month[] }) {
+function History({ rows, scoped }: { rows: Month[]; scoped: boolean }) {
   const [selection, select] = useState<number>()
   const found = rows.findIndex(row => row.month === selection)
   const index = found < 0 ? rows.length - 1 : found
@@ -48,7 +51,8 @@ function History({ rows }: { rows: Month[] }) {
     <div className="metric-breakdown">
       <h3>{label(row.month)} 변동 내역</h3>
       <AmountRow label="초기 등록액" value={row.initial} />
-      <AmountRow label="순입출금" value={row.net} />
+      <AmountRow label="순자금 유입" value={row.net + row.boundaryTransfer} />
+      {scoped && <p className="metric-flow-detail">입출금 {signed(row.net)} · 범위 밖 계좌와 이체 {signed(row.boundaryTransfer)}</p>}
       <AmountRow label="잔액 조정·정정" value={row.adjustment} />
       {!!row.transferDifference && <AmountRow label="외화 이체 차액" value={row.transferDifference} />}
       {!!row.settlementDifference && <AmountRow label="매매 결제 차액" value={row.settlementDifference} />}
@@ -58,7 +62,7 @@ function History({ rows }: { rows: Month[] }) {
       {!!row.rounding && <AmountRow label="원화 환산 반올림" value={row.rounding} />}
       <AmountRow label={index ? '직전 기록 월 대비' : '첫 달 변동액'} value={row.change} />
       <details><summary>계산 방법</summary>
-        <p>초기 등록액은 통화별 시작 잔액과 기존 보유분 원가예요. 순입출금은 이체를 제외한 입금액에서 출금액을 뺀 값이에요.</p>
+        <p>초기 등록액은 통화별 시작 잔액과 기존 보유분 원가예요. 순자금 유입은 입금에서 출금을 뺀 값{scoped ? '에 선택한 계좌 범위를 드나든 이체를 더해요. 선택한 계좌끼리의 이체는 순자금 유입에서 제외해요.' : '이에요.'}</p>
         {Boolean(row.transferDifference || row.rounding) && <p>외화 이체 차액은 받은 금액과 보낸 금액을 각각 원화로 환산한 차이예요. 이체 차액과 원 단위 반올림 차이는 투자손익에서 제외해요.</p>}
         {!!row.settlementDifference && <p>매매 결제 차액은 계좌에 기록한 결제액과 현재 기준 환율로 환산한 매매 대금의 차이예요. 투자손익에서 제외해요.</p>}
         <p>실현손익과 평가손익 변동을 더하면 월 투자손익이에요. 시세가 없는 종목은 원가만큼 총자산에서 빼고, 시세를 입력한 달에 다시 더해요.</p>
@@ -67,25 +71,36 @@ function History({ rows }: { rows: Month[] }) {
   </section>
 }
 
-export function Analytics({ book, open }: { book: Book; open: (route: InvestmentRoute) => void }) {
+export function Analytics({ book, now, slot, open }: {
+  book: Book; now: number; slot: StorageSlot; open: (route: InvestmentRoute) => void
+}) {
+  const filter = useAccountFilter(book.accounts)
+  const scope = useMemo(() => analysisScope(book, filter.selected), [book, filter.selected])
+  const scoped = scope !== book
+  const draftKey = 'finday:investment-plan:' + slot + ':' + (scoped ? JSON.stringify(scope.accounts.map(a => a.id).sort()) : 'all')
   const rows = useMemo(() => {
     // A new FX rate may put a historical balance outside the supported range
     // even if all current balances fit.
-    try { return monthlyAssets(book) }
+    try { return monthlyAssets(scope) }
     catch (error) {
       if (error instanceof Error && /환산/.test(error.message)) return null
       throw error
     }
-  }, [book])
-  const stats = performance(book)
-  const hasForeign = book.rates.size > 0
+  }, [scope])
+  const stats = useMemo(() => performance(scope, now), [scope, now])
+  const hasForeign = stats.allocations.byCurrency.some(row => row.id !== 'KRW')
   const sales = stats.stopped + stats.targeted + stats.inside
-  const held = book.positions.filter(p => p.status === 'open').length
+  const held = scope.positions.filter(p => p.status === 'open').length
   return <>
-    <div className="page-head"><div><h1>분석</h1><p>자산이 변한 이유와 매매 결과를 살펴보세요.</p></div></div>
+    <div className="page-head metric-head">
+      <div><h1>분석</h1><p>{scoped ? scope.accounts.map(a => a.name).join(' · ') : '자산 배분과 투자손익을 확인하고 다음 투자 계획을 세워보세요.'}</p></div>
+      <AccountFilter filter={filter} label="분석 계좌 필터" />
+    </div>
     <div className="stack metrics">
       {hasForeign && <p className="callout">외화 자산과 손익은 과거 기록까지 모두 현재 등록된 환율로 원화 환산해요. 환율을 바꾸면 과거 월의 금액도 바뀌며, 환율 변동에 따른 손익은 따로 계산하지 않아요.</p>}
-      {rows ? <History rows={rows} /> : <p className="callout" role="alert">과거 금액이 원화 환산 범위를 넘어 월별 총자산을 표시할 수 없어요. 계좌에서 등록한 환율을 확인해 주세요.</p>}
+      <PortfolioAllocation stats={stats} />
+      <InvestmentPlanning key={draftKey} draftKey={draftKey} stats={stats} />
+      {rows ? <History rows={rows} scoped={scoped} /> : <p className="callout" role="alert">과거 금액이 원화 환산 범위를 넘어 월별 총자산을 표시할 수 없어요. 계좌에서 등록한 환율을 확인해 주세요.</p>}
       <div className="duo">
         <section className="card metric-panel">
           <h2>누적 투자손익</h2>
@@ -123,7 +138,7 @@ export function Analytics({ book, open }: { book: Book; open: (route: Investment
         </div>
         {held > 0 && <p className="metric-note">전체 {held}건 · 이전 시세 {stats.stale}건 포함 · 시세 미입력 {stats.missing}건 제외</p>}
         {stats.risks.map(({ position: p, downside }) => <button key={p.id} className="metric-position" onClick={() => open({ mode: 'detail', id: p.id })}>
-          <span><b>{p.name}</b><small>{book.accounts.find(a => a.id === p.accountId)?.name}{hasForeign && ' · ' + p.currency}</small></span>
+          <span><b>{p.name}</b><small>{scope.accounts.find(a => a.id === p.accountId)?.name}{hasForeign && ' · ' + p.currency}</small></span>
           <span className="metric-track"><i style={{ width: `${stats.downside ? 100 * downside / stats.downside : 0}%` }}/></span>
           <b>{won(downside)}</b><ChevronRight size={16} />
         </button>)}

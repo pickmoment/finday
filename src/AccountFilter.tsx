@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, Wallet } from 'lucide-react'
 import type { Account } from './types'
 import './account-filter.css'
 
 export function useAccountFilter(accounts: Account[]) {
   const [ids, setIds] = useState<string[]>([])
-  const selected = ids.filter(id => accounts.some(account => account.id === id))
+  const selected = useMemo(() => ids.filter(id => accounts.some(account => account.id === id)), [accounts, ids])
 
   return {
     accounts,
@@ -16,7 +16,9 @@ export function useAccountFilter(accounts: Account[]) {
   }
 }
 
-export function AccountFilter({ filter }: { filter: ReturnType<typeof useAccountFilter> }) {
+export function AccountFilter({ filter, label = '증권 계좌 필터' }: {
+  filter: ReturnType<typeof useAccountFilter>; label?: string
+}) {
   const { accounts, selected, toggle, clear } = filter
   const details = useRef<HTMLDetailsElement>(null)
   const trigger = useRef<HTMLElement>(null)
@@ -44,7 +46,7 @@ export function AccountFilter({ filter }: { filter: ReturnType<typeof useAccount
       {selected.length ? `계좌 ${selected.length}개` : '전체 계좌'}
       <ChevronDown size={14} aria-hidden="true" />
     </summary>
-    <div className="account-filter-panel" role="group" aria-label="증권 계좌 필터">
+    <div className="account-filter-panel" role="group" aria-label={label}>
       <button type="button" className="account-filter-all" aria-pressed={selected.length === 0} onClick={clear}>
         전체 계좌 {selected.length === 0 && <Check size={15} aria-hidden="true" />}
       </button>

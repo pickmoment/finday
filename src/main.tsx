@@ -164,7 +164,7 @@ function Workspace({slot,switchTo}:{slot:StorageSlot;switchTo:(slot:StorageSlot)
       {page==='today' && <Today book={book} now={now} open={invest} editQuotes={editQuotes} addAccount={addAccount} goAccounts={()=>navigate('accounts')} goAnalytics={()=>navigate('analytics')} demo={demo}/>}
       {accountPage && <AccountsPage book={book} open={account} invest={id=>invest({mode:'detail',id})} summary={page==='account-summary'}/>}
       {page==='notes' && <NotesPage book={book} open={invest}/>}
-      {page==='analytics' && <Analytics book={book} open={invest}/>}
+      {page==='analytics' && <Analytics book={book} now={now} slot={slot} open={invest}/>}
       {demo && <div className="demo-note"><CircleHelp size={16}/>예시 장부의 기록은 내 장부와 분리됩니다.<button onClick={()=>choose('personal')}>내 장부 열기</button></div>}
     </main>
     {modal==='books' && <Modal title="장부 선택" close={close}><div className="stack">
