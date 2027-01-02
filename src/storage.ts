@@ -4,7 +4,7 @@ import type { Provider } from './cloud'
 
 export type StorageSlot = 'personal' | 'demo' | `book-${string}`
 export type Ledger = { id: StorageSlot; name: string }
-export type SyncLink = { cloudId: string; head: string; revision: number }
+export type SyncLink = { cloudId: string; fileId?: string; head: string; revision: number }
 type SyncLinks = Partial<Record<Provider, SyncLink>>
 export type StoredPortfolio = { revision: number; data: Entry[]; links?: SyncLinks }
 
@@ -99,7 +99,7 @@ function ledgerName(name: string) {
   return trimmed
 }
 
-export async function createLedger(name: string, source?: { provider: Provider; cloudId: string; head: string; data: Entry[] }) {
+export async function createLedger(name: string, source?: { provider: Provider; cloudId: string; fileId?: string; head: string; data: Entry[] }) {
   const ledger: Ledger = { id: `book-${crypto.randomUUID()}`, name: ledgerName(name) }
   await change<void>((store, catalog, done, abort) => {
     if (!source) {
@@ -113,7 +113,7 @@ export async function createLedger(name: string, source?: { provider: Provider; 
         if (request.result.some(row => row?.links?.[source.provider]?.cloudId === source.cloudId)) {
           throw Error('이미 이 브라우저의 장부에 연결되어 있어요.')
         }
-        const link = { cloudId: source.cloudId, head: source.head, revision: 1 }
+        const link = { cloudId: source.cloudId, fileId: source.fileId, head: source.head, revision: 1 }
         store.put({ revision: 1, data: source.data, links: { [source.provider]: link } } satisfies StoredPortfolio, ledger.id)
         store.put([...catalog, ledger], catalogKey)
         done()
@@ -172,7 +172,7 @@ export async function writeSyncLink(slot: StorageSlot, provider: Provider, expec
   next: SyncLink | undefined, incoming?: Entry[]) {
   await updatePortfolio(slot, (saved, store) => {
     const previous = saved.links?.[provider]
-    if (previous?.cloudId !== expected?.cloudId || previous?.head !== expected?.head ||
+    if (previous?.cloudId !== expected?.cloudId || previous?.fileId !== expected?.fileId || previous?.head !== expected?.head ||
       previous?.revision !== expected?.revision || (incoming && saved.revision !== next?.revision)) {
       throw new StorageConflictError()
     }

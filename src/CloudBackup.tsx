@@ -165,7 +165,10 @@ function CloudPanel({ provider, ledger, sync, openNew, busy, disabled, setBusy, 
         if (!remote || !version) throw Error('열려는 장부 버전을 선택해 주세요.')
         const snapshot = await readSyncSnapshot(storage, version)
         signal.throwIfAborted()
-        const opened = await createLedger(snapshot.name, { provider, cloudId: remote.id, head: version.version, data: snapshot.entries })
+        const opened = await createLedger(snapshot.name, {
+          provider, cloudId: remote.id, fileId: version.legacy ? undefined : version.id,
+          head: snapshot.version, data: snapshot.entries,
+        })
         openNew(opened)
       } else {
         const list = await storage.list()
@@ -213,7 +216,7 @@ function CloudPanel({ provider, ledger, sync, openNew, busy, disabled, setBusy, 
       </div>
       {!demo && <section className="ledger-sync">
         <h5>장부 동기화</h5>
-        <p>‘지금 동기화’를 누르면 이 장부의 변경 사항을 {title}와 주고받아요. 동기화 파일에는 계좌번호와 거래 기록이 포함됩니다.</p>
+        <p>‘지금 동기화’를 누르면 {title}에 있는 이 장부의 파일 한 개로 변경 사항을 주고받아요. 파일에는 계좌번호와 거래 기록이 포함됩니다.</p>
         <div className="ledger-actions">
           <button type="button" className="btn small primary" disabled={locked || !sync.links}
             onClick={() => sync.run(provider, { start: !link })}>
@@ -224,7 +227,7 @@ function CloudPanel({ provider, ledger, sync, openNew, busy, disabled, setBusy, 
         {link && syncStatus && 'synced' in syncStatus && <small role="status">최근 확인 {dateTime(syncStatus.synced)}</small>}
         {syncStatus && 'error' in syncStatus && <p className="error" role="alert">{syncStatus.error}</p>}
         {link && conflict && <div className="ledger-conflict">
-          <p role="alert">이 기기와 클라우드의 기록이 달라요. 계속 사용할 기록을 선택해 주세요. 클라우드의 이전 버전은 보관됩니다.</p>
+          <p role="alert">이 기기와 클라우드의 기록이 달라요. 동기화 파일에 반영할 기록을 선택해 주세요.</p>
           <select aria-label="동기화에 사용할 기록" value={conflictChoice} disabled={locked} onChange={e => chooseConflict(e.target.value)}>
             <option value="">기록 선택</option>
             <option value="local">이 기기의 기록</option>

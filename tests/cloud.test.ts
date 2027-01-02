@@ -160,34 +160,84 @@ for (const provider of ['google', 'dropbox'] as const) {
     await assert.rejects(withStatus(401).list(),SessionExpired)
     await assert.rejects(withStatus(403).upload(demo,now), /권한/)
     await assert.rejects(withStatus(200).list(),/목록/)
-    await assert.rejects(withStatus(200).upload(demo,now),/백업 결과/)
+    await assert.rejects(withStatus(200).upload(demo,now),/파일 저장 결과/)
   })
 
-  test(provider + '는 장부별 동기화 파일을 분리하고 버전 관계를 보존한다', async () => {
+  test(provider + '는 처음 한 파일만 만들고 같은 파일에 다음 기록을 저장한다', async () => {
     const id = 'a'.repeat(32)
-    const parent = 'b'.repeat(32)
-    const version = 'c'.repeat(32)
-    const filename = `finday-sync-${id}-${version}-${parent}.json`
+    const filename = `finday-sync-${id}.json`
+    const fileId = 'file-id'
+    const rows = new Map<string, ReturnType<typeof row> & { [key: string]: string }>()
+    const requests: string[] = []
+    const revisionField = google ? 'version' : 'rev'
     const storage = cloudStorage(session(provider), 'book-trip', signal, async (input, init) => {
       const url = new URL(String(input))
+      if (url.pathname.endsWith('/generateIds')) return Response.json({ ids: [fileId] })
+      if (google && url.pathname.endsWith('/' + fileId) && !url.pathname.startsWith('/upload/')) {
+        return Response.json(rows.get(fileId), { headers: { ETag: '"drive-' + rows.get(fileId)!.version + '"' } })
+      }
       if (url.pathname.includes('/upload')) {
         const headers = new Headers(init?.headers)
+        const previous = rows.get(fileId)
         if (google) {
+          assert.equal(init?.method, previous ? 'PATCH' : 'POST')
           const boundary = headers.get('Content-Type')!.split('boundary=')[1]
           const sections = String(init?.body).split('--' + boundary)
-          assert.equal(JSON.parse(sections[1].split('\r\n\r\n')[1]).name, filename)
+          const metadata = JSON.parse(sections[1].split('\r\n\r\n')[1])
+          assert.equal(metadata.name, filename)
+          assert.equal(metadata.id, previous ? undefined : fileId)
+          if (previous) {
+            assert.ok(url.pathname.endsWith('/' + fileId))
+            assert.equal(headers.get('If-Match'), '"drive-' + previous.version + '"')
+          }
         } else {
-          assert.equal(JSON.parse(headers.get('Dropbox-API-Arg')!).path, '/' + filename)
+          const args = JSON.parse(headers.get('Dropbox-API-Arg')!)
+          assert.equal(args.path, '/' + filename)
+          if (previous && args.mode.update !== previous.rev) return new Response(null, { status: 409 })
+          assert.deepEqual(args.mode, previous ? { '.tag': 'update', update: previous.rev } : 'add')
+          assert.equal(args.autorename, false)
         }
-        return Response.json(row('sync', filename))
+        requests.push(init!.method!)
+        const saved = { ...row(fileId, filename), [revisionField]: String(requests.length) }
+        rows.set(fileId, saved)
+        return Response.json(saved)
       }
       const backup = name.replace('demo', 'book-trip')
-      const rows = [row('sync', filename), row('other', filename.replace(id, 'd'.repeat(32))), row('backup', backup)]
-      return Response.json(google ? { files: rows } : { entries: rows, has_more: false })
+      const listed = [...rows.values(), row('other', filename.replace(id, 'd'.repeat(32))), row('backup', backup)]
+      return Response.json(google ? { files: listed } : { entries: listed, has_more: false })
     })
-    const uploaded = await storage.uploadSync(id, version, [parent], demo)
-    assert.deepEqual(uploaded.parents, [parent])
-    assert.deepEqual(await storage.listSync(id), [uploaded])
+    const reserved = await storage.reserveSyncId()
+    const first = await storage.saveSync(id, demo, undefined, reserved)
+    const second = await storage.saveSync(id, demo, first)
+    await assert.rejects(storage.saveSync(id, demo, first), /변경/)
+    const third = await storage.saveSync(id, demo, second)
+    assert.equal(third.id, first.id)
+    assert.equal(third.name, first.name)
+    assert.equal(third.revision, '3')
+    assert.equal(rows.size, 1)
+    assert.deepEqual(requests, google ? ['POST', 'PATCH', 'PATCH'] : ['POST', 'POST', 'POST'])
+    assert.deepEqual(await storage.listSync(id), [third])
     assert.deepEqual((await storage.list()).map(file => file.id), ['backup'])
   })
 }
+
+test('Google Drive는 이전 형식의 파일을 같은 ID에서 이름과 내용만 갱신한다', async () => {
+  const cloudId = 'a'.repeat(32)
+  const oldName = `finday-sync-${cloudId}-${'b'.repeat(32)}.json`
+  const newName = `finday-sync-${cloudId}.json`
+  const old = { id: 'existing-file', name: oldName, modifiedTime: now.toISOString(), version: '11' }
+  const storage = cloudStorage(session('google'), false, signal, async (input, init) => {
+    const url = new URL(String(input))
+    if (url.searchParams.has('q')) return Response.json({ files: [old] })
+    assert.ok(url.pathname.endsWith('/existing-file'))
+    if (!url.pathname.startsWith('/upload/')) return Response.json(old)
+    assert.equal(init?.method, 'PATCH')
+    assert.ok(String(init.body).includes(newName))
+    return Response.json({ ...old, name: newName, version: '12' })
+  })
+  const [legacy] = await storage.listSync(cloudId)
+  assert.equal(legacy.legacy?.version, 'b'.repeat(32))
+  const migrated = await storage.saveSync(cloudId, demo, legacy)
+  assert.equal(migrated.id, old.id)
+  assert.equal(migrated.name, newName)
+})
