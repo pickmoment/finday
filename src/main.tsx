@@ -65,7 +65,7 @@ function Workspace({ledger,ledgers,switchTo,openNew,catalogError}:{
   const [portfolio,load]=useState<Portfolio>()
   const [failure,fail]=useState('')
   const [modal,show]=useState<Overlay>(null)
-  const ledgerSync=useLedgerSync(ledger)
+  const ledgerSync=useLedgerSync(ledger,portfolio?.data)
   const accountPreference=`investment-account:${slot}`
   const [lastInvestmentAccount,selectInvestmentAccount]=useState(()=>get(accountPreference))
   const [page,setPage]=useState(initialPage)

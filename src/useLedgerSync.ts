@@ -1,21 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { cloudId, SessionExpired, type Provider } from './cloud'
 import { currentSession, disconnect } from './cloudAuth'
-import { syncLedger, type SyncChoice, type SyncResult } from './ledgerSync'
-import { readPortfolio, subscribePortfolio, writeSyncLink, type Ledger, type SyncLink } from './storage'
+import { syncLedger, type SyncChoice, type SyncMode, type SyncResult } from './ledgerSync'
+import { readPortfolio, subscribePortfolio, writePortfolio, writeSyncLink, type Ledger, type SyncLink } from './storage'
+import type { Entry } from './types'
 
 type Status = SyncResult | { running: true } | { error: string }
 
-export function useLedgerSync(ledger: Ledger) {
+export function useLedgerSync(ledger: Ledger, entries: Entry[] | undefined) {
   const [links, setLinks] = useState<Partial<Record<Provider, SyncLink>>>()
   const [status, setStatus] = useState<Partial<Record<Provider, Status>>>({})
   const active = useRef(new Map<Provider, AbortController>())
   const mounted = useRef(true)
-  const demo = ledger.id === 'demo'
 
   useEffect(() => {
     mounted.current = true
-    if (demo) return
     let disposed = false
     const refresh = () => {
       void readPortfolio(ledger.id).then(saved => {
@@ -32,14 +31,14 @@ export function useLedgerSync(ledger: Ledger) {
       for (const controller of active.current.values()) controller.abort()
       unsubscribe()
     }
-  }, [ledger.id, demo])
+  }, [ledger.id])
 
   function report(provider: Provider, next?: Status) {
     if (mounted.current) setStatus(previous => ({ ...previous, [provider]: next }))
   }
 
-  async function run(provider: Provider, options: { choice?: SyncChoice; start?: boolean } = {}) {
-    if (demo || active.current.has(provider)) return
+  async function run(provider: Provider, options: { choice?: SyncChoice; mode?: SyncMode; start?: boolean } = {}) {
+    if (!entries || active.current.has(provider)) return
     const session = currentSession(provider)
     if (!session) { report(provider, { error: new SessionExpired().message }); return }
     if (!navigator.onLine) { report(provider, { error: '인터넷 연결을 확인해 주세요.' }); return }
@@ -54,9 +53,10 @@ export function useLedgerSync(ledger: Ledger) {
       if (options.start) {
         const saved = await readPortfolio(ledger.id)
         if (saved?.links?.[provider]) throw Error('이미 동기화가 설정된 장부예요.')
+        if (!saved && ledger.id === 'demo') await writePortfolio(ledger.id, entries!, 0)
         await writeSyncLink(ledger.id, provider, undefined, { cloudId: cloudId(), head: '', revision: -1 })
       }
-      report(provider, await syncLedger(ledger, session!, signal, options.choice))
+      report(provider, await syncLedger(ledger, session!, signal, options))
     }
     try {
       if (navigator.locks) await navigator.locks.request('finday-sync:' + ledger.id, { signal }, perform)

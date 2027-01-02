@@ -30,8 +30,7 @@ function backupTime(key: string) {
 }
 
 type SettingsProps = { book: Book; entries: Entry[]; ledger: Ledger; sync: LedgerSync; openNew: (ledger: Ledger) => void; close: () => void; restore: (entries: Entry[]) => Promise<void>; children: ReactNode }
-type BackupOrigin = 'local' | 'cloud'
-type Candidate = ReturnType<typeof parseBackup> & { source: string; origin: BackupOrigin }
+type Candidate = ReturnType<typeof parseBackup> & { source: string }
 
 export function Settings({ close, children, ...props }: SettingsProps) {
   return <Modal title="설정" close={close}><div className="stack acc-settings">{children}<BackupSettings {...props} />
@@ -64,8 +63,8 @@ function BackupSettings({ book, entries, ledger, sync, openNew, restore }: Omit<
     try { localStorage.setItem(key, String(at)) } catch { /* Current session still shows the timestamp. */ }
   }
   function saveBackup() { recordBackup(downloadBackup(entries, ledger)) }
-  function preview(contents: string, source: string, origin: BackupOrigin) {
-    setCandidate({ ...parseBackup(contents), source, origin })
+  function preview(contents: string, source: string) {
+    setCandidate({ ...parseBackup(contents), source })
     setStatus('')
     setError('')
   }
@@ -86,7 +85,7 @@ function BackupSettings({ book, entries, ledger, sync, openNew, restore }: Omit<
     try {
       const contents = await file.text()
       if (selection.current !== id) return
-      preview(contents, file.name, 'local')
+      preview(contents, file.name)
     } catch (err) {
       if (selection.current === id) setError(err instanceof Error ? err.message : '파일을 읽지 못했어요.')
     } finally {
@@ -100,7 +99,7 @@ function BackupSettings({ book, entries, ledger, sync, openNew, restore }: Omit<
     setStatus('')
     setRestoring(true)
     try {
-      if (candidate.origin === 'local' && entries.length) saveBackup()
+      if (entries.length) saveBackup()
       await restore(candidate.entries)
     } catch (err) { setError(err instanceof Error ? err.message : '자료를 복원하지 못했어요.') }
     finally { pending.current = false; setRestoring(false) }
@@ -110,13 +109,12 @@ function BackupSettings({ book, entries, ledger, sync, openNew, restore }: Omit<
   const {total:subtotal,missing} = importBook ? valuation(importBook) : {total:0,missing:0}
   return <section className="acc-backup"><h3><HardDrive size={18} /> 백업 및 복원</h3>
     <p className="acc-form-note">자료는 이 기기의 브라우저에 저장돼요. 브라우저 데이터를 지우거나 기기를 바꾸기 전에 백업하세요.</p>
-    <dl className="acc-backup-stats"><div><dt>저장된 자료</dt><dd>계좌 {book.accounts.length}개 · 기록 {entries.length}건</dd></div><div><dt>마지막 백업</dt><dd>{lastBackup ? dateTime(lastBackup) : '백업 내역 없음'}</dd></div></dl>
+    <dl className="acc-backup-stats"><div><dt>저장된 자료</dt><dd>계좌 {book.accounts.length}개 · 기록 {entries.length}건</dd></div><div><dt>마지막 JSON 백업</dt><dd>{lastBackup ? dateTime(lastBackup) : '백업 내역 없음'}</dd></div></dl>
     <div className="acc-backup-actions"><button className="btn" disabled={restoring || cloudBusy} onClick={exportCurrent}><Download size={16} /> JSON 백업</button><button className="btn" disabled={restoring || reading || cloudBusy} onClick={() => fileInput.current?.click()}><Upload size={16} /> {reading ? '확인 중…' : '백업 불러오기'}</button></div>
     <input type="file" aria-label="백업 JSON 파일" ref={fileInput} hidden accept=".json,application/json" onChange={chooseFile} />
     <small className="acc-backup-privacy">계좌번호를 입력하면 백업에도 전체 번호가 포함됩니다. 백업 파일은 암호화되지 않으니 안전하게 보관하세요.</small>
     <CloudBackup ledger={ledger} sync={sync} openNew={openNew} disabled={reading || restoring || !!candidate} busy={cloudBusy}
-      setBusy={value => { setCloudBusy(value); if (value) { setError(''); setStatus('') } }}
-      backup={now => createBackup(entries, now)} saved={recordBackup} preview={(text, source) => preview(text, source, 'cloud')}/>
+      setBusy={value => { setCloudBusy(value); if (value) { setError(''); setStatus('') } }}/>
     {candidate && importBook && <section ref={confirmation} tabIndex={-1} className="acc-import-confirm" aria-label="복원 미리보기"><h4><FileJson size={17} /> 복원 미리보기</h4>
       <small className="muted">{candidate.source}</small>
       <dl className="acc-backup-stats"><div><dt>백업 생성</dt><dd>{dateTime(candidate.exportedAt)}</dd></div><div><dt>계좌 · 투자 노트</dt><dd>{importBook.accounts.length}개 · {importBook.positions.length}개</dd></div>
@@ -124,10 +122,8 @@ function BackupSettings({ book, entries, ledger, sync, openNew, restore }: Omit<
       {missing > 0 && <small>시세 미입력 {missing}종목 제외</small>}
       {foreign.length>0 && <small>백업에 저장된 {foreign.join(', ')} 환율로 원화 환산</small>}
       <p><b>{ledger.name}</b>에 복원합니다. {!entries.length ? '선택한 파일의 자료를 이 브라우저에 저장해요.'
-        : candidate.origin === 'cloud' ? '현재 장부 전체를 선택한 백업으로 바로 교체해요. 기존 기록이 필요하면 먼저 저장하세요.'
         : '현재 자료의 백업 다운로드를 요청한 뒤, 선택한 파일로 장부 전체를 교체해요.'}</p>
       <div className="acc-form-footer">
-        {candidate.origin === 'cloud' && entries.length > 0 && <button className="btn small" disabled={restoring} onClick={exportCurrent}><Download size={14}/>현재 장부 저장</button>}
         <button className="btn small" disabled={restoring} onClick={() => { setCandidate(null); setError(''); setStatus('') }}>취소</button>
         <button className="btn primary small" disabled={restoring} onClick={confirmRestore}><RotateCcw size={14} />{restoring ? '복원 중…' : '확인하고 복원'}</button>
       </div>
